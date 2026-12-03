@@ -1,0 +1,12 @@
+**/target/
+**/node_modules/
+**/.next/
+**/.env*
+!.env.example
+data/
+logs/
+.local-secrets.json
+**/__pycache__/
+*.log
+.DS_Store
+**/*.tsbuildinfo

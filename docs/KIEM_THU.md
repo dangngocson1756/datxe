@@ -1,0 +1,214 @@
+# Kiểm thử và giới hạn xác minh
+
+Các kết quả máy đọc được nằm trong `test-results.json` và `ui-test-results.json`. Các lần kiểm tra dưới đây sử dụng dữ liệu demo riêng, không phải dữ liệu người dùng thật.
+
+## Kiểm thử bản sửa ngày 03/12/2026
+
+### Backend và H2
+
+- Maven đã đóng gói đủ bốn backend bằng JDK 21. Cả 4 kiểm thử JUnit của `FareCalculatorTest` đều qua.
+- `python scripts/check_all.py` chạy bốn JVM trên bốn database H2 tạm. **40/40 kiểm tra qua**, bao gồm phân quyền khách/tài xế, dữ liệu đầu vào, cước do máy chủ tính, vị trí và giữ chỗ khi hai khách cùng đặt. Có kiểm tra gửi lại cùng thao tác nhận/bắt đầu/hoàn thành và đối chiếu thời điểm của từng bước.
+- Bộ kiểm thử đã dừng Driver khi Ride hoàn thành chuyến và xác nhận tài xế tự được trả về trạng thái sẵn sàng khi Driver chạy lại. Các trường hợp thanh toán thất bại, gửi lại, bốn yêu cầu đồng thời và đọc lại biên nhận sau khi khởi động lại cả bốn JVM đều qua. Danh sách từng phép kiểm tra nằm trong [test-results.json](test-results.json).
+- Trên máy Windows này có lần cả bốn JVM chưa sẵn sàng sau 120 giây. Runner hiện chờ tối đa 300 giây, tiếp tục ngay khi các service sẵn sàng và chỉ ra service cần kiểm tra nếu hết giờ.
+
+### Giao diện trên H2
+
+Hai phiên Chrome riêng đã đi qua đặt xe, nhận, bắt đầu, di chuyển, hoàn thành, thanh toán thất bại rồi thành công và xem lịch sử. **24/24 kiểm tra qua** với Next.js production và bốn backend H2 tạm. Chrome dùng khung nhìn 1440 × 1000 và 390 × 844. [Kết quả từng kiểm tra](ui-test-results.json)
+
+- Playwright giữ phản hồi Payment để kiểm tra lúc đang tải, ngắt đường đọc ở cửa sổ khách sau `UNPAID` và sau `SUCCESS`, rồi cho phép kết nối lại. Giao diện báo **Chưa lấy được trạng thái thanh toán**, ẩn biên nhận cũ và chặn gửi. Nút **Thử lại** khôi phục đúng kết quả cho chuyến đang mở.
+- Đổi từ chuyến đã trả sang chuyến chưa trả và đổi tài khoản khi yêu cầu cũ chưa xong đều cho kết quả đúng. Đăng xuất lúc tài xế đang mô phỏng đã dừng gửi vị trí và dừng các yêu cầu cập nhật của phiên đó.
+- Kiểm thử đã cấp quyền Geolocation cho Chrome và cấp tọa độ thử vào trình duyệt. Driver ghi nguồn `GPS`, khách đọc đúng tọa độ qua Ride. Nút mô phỏng cũng cập nhật vị trí qua Driver. Độ chính xác của GPS trên điện thoại thật vẫn cần kiểm tra bằng thiết bị.
+
+### Docker và MySQL
+
+Đã build lại image Ride Service và frontend, dùng MySQL **8.4.13** cùng volume `ridecloud_mysql-data`. Đã kiểm tra thực tế chuyến `2322cffd-37f0-4a98-a8c6-0cd656a16644` của `khach` và `taixe1` qua API của web. Gửi lại lệnh đặt với cùng khóa trả đúng mã chuyến. Hệ thống từ chối khách tự nhận chuyến, thanh toán quá sớm và tài xế trả thay khách. Lệnh nhận/bắt đầu/hoàn thành gửi lại giữ nguyên các mốc thời gian. Khách đọc được tọa độ do tài xế cập nhật.
+
+Thanh toán đi từ `UNPAID` qua `FAILED` đến `SUCCESS`. Gửi lại cùng yêu cầu thất bại giữ số lần thử ở 1. Bốn yêu cầu thành công đồng thời trả cùng một mã giao dịch. Truy vấn trực tiếp MySQL ghi nhận chuyến `COMPLETED`, số tiền **22.000 đ**, tổng cộng **2 lần thử**, biên nhận **`DEMO-82CC73AC`**. Mỗi tài khoản `user_app`, `ride_app`, `driver_app` và `payment_app` có 5 kết nối vào database riêng tại thời điểm kiểm tra.
+
+Một lần khởi động sau khi Docker Desktop mở lại mất hơn 5 phút. Log Payment ghi tiến trình chạy khoảng 322 giây mới mở cổng. Healthcheck cũ (`start_period: 90s`) đã báo backend lỗi trước đó, nên Compose dừng chờ và chưa mở frontend. Trong `compose.yaml`, thời gian khởi động ban đầu của bốn backend hiện là 5 phút. Sau mốc này, Docker tiếp tục các lượt kiểm tra theo `retries`. Frontend vẫn phải đợi kết quả `UP` của cả bốn backend. Lệnh trong README chờ tối đa 600 giây.
+
+Đã chạy `docker compose stop --timeout 60` rồi `docker compose up -d --no-build --wait --wait-timeout 600` với cấu hình mới. Lúc 14:55–14:57 ngày 03/12 (giờ Việt Nam), cả sáu container có mốc khởi động mới và đều đạt `healthy` với `RestartCount=0`. MySQL dùng lại `ridecloud_mysql-data`. Sau khi đăng nhập lại, API lịch sử và thanh toán vẫn trả đúng hai biên nhận `DEMO-82CC73AC` và `DEMO-DF22CF35` của hai chuyến đã lưu. Truy vấn trực tiếp bảng chuyến và thanh toán xác nhận lại cước, số lần thử và biên nhận của chuyến mới.
+
+**Ngắt Payment thật trên bản Docker.** Chrome đã mở chuyến có biên nhận `DEMO-82CC73AC` từ lịch sử. Sau `docker compose stop --timeout 30 payment-service`, API Payment trả HTTP 503 và API Ride vẫn trả HTTP 200 với chuyến `COMPLETED`. Trên khung nhìn rộng 390 px, web báo **Chưa lấy được trạng thái thanh toán**, ẩn biên nhận cũ, ẩn nút trả tiền và cho bấm **Thử lại**. Sau `docker compose up -d --no-build --no-deps --wait --wait-timeout 300 payment-service`, chính cửa sổ đang mở đã hiện lại đúng biên nhận. Cả lúc xem biên nhận và lúc mất kết nối, trang đều vừa chiều ngang 390 px.
+
+### Phạm vi cloud và dữ liệu
+
+`docker compose -f compose.yaml -f compose.cloud.yml config --quiet` thành công với tên miền thử. Bước này kiểm tra cấu hình cho VM và HTTPS. Để thử trên Google Cloud hoặc Azure cần tài khoản dự án, quyết định tạo tài nguyên và phạm vi truy cập. Bốn tệp H2 đang dùng cho demo local có cùng mã SHA-256 trước và sau đợt kiểm thử.
+
+## Mốc kiểm thử trước khi sửa giao diện (02/12/2026)
+
+| Nhóm kiểm tra | Qua | Lỗi |
+|---|---:|---:|
+| JUnit tính cước | 4 | 0 |
+| Tích hợp HTTP / bốn backend | 35 | 0 |
+| Giao diện trình duyệt | 17 | 0 |
+
+Frontend production build và TypeScript cũng thành công. File `build-validation.json` ghi lại môi trường và test JUnit.
+
+## Những gì đã kiểm tra
+
+- Maven build bốn ứng dụng Spring Boot và thư viện common; JUnit kiểm tra công thức tính cước và đầu vào biên.
+- `scripts/check_all.py` chạy **bốn JVM thật**, bốn database H2 riêng có lưu file, giao tiếp HTTP. Có kiểm tra phân quyền, request trùng, hai khách giữ một tài xế, thứ tự trạng thái, cập nhật tọa độ, Payment, ngắt/khởi động Driver và khởi động lại cả hệ thống để kiểm tra dữ liệu.
+- `npm run build` cho frontend: biên dịch và kiểm tra TypeScript.
+- `scripts/check_browser.py`: mở trình duyệt tự động, hai phiên khách/tài xế, dùng backend thật và Next.js production build. Xem từng assertion và kết quả trong `ui-test-results.json`.
+- Đọc cấu hình Docker/Compose và kiểm tra cú pháp YAML/shell. Việc này **không thay thế** chạy container thực tế.
+
+Ảnh `screenshots/` chụp từ kiểm thử local với tài khoản demo. Không dùng các ảnh này để chứng minh nhóm đã deploy cloud.
+
+## Giới hạn kiểm chứng
+
+- Triển khai VM và URL Google Cloud/Azure thuộc tài khoản nhóm.
+- Cổng thanh toán ngân hàng thực, hoàn tiền, webhook; chưa được tích hợp.
+- Vị trí từ thiết bị GPS vật lý ngoài đường; UI có API lấy vị trí nhưng demo tự động dùng tọa độ mẫu.
+- Kiểm thử tải production, nhiều replica, lỗi đồng thời nhiều dịch vụ, an ninh chuyên sâu.
+
+Các kiểm tra `check_all.py` dùng H2. Các kiểm tra Docker bên dưới chạy trên MySQL và có kết quả riêng.
+
+## Kiểm thử Docker Compose và MySQL trên Windows
+
+Phần này lưu các lệnh và kết quả gốc ngày 02/12, bao gồm mốc chờ 300 giây đã dùng hôm đó. Để chạy phiên bản hiện tại, dùng lệnh chờ 600 giây trong [README](../README.md).
+
+Lần chạy ngày **02/12/2026** dùng Docker Desktop 4.94.0, Linux Engine 29.8.2, Docker Compose 5.5.1 và MySQL 8.4.13. Docker build thành công bốn image backend và một image frontend. Cả sáu container, gồm frontend và MySQL, báo `healthy`. Web trả HTTP 200 tại [http://localhost:3000](http://localhost:3000).
+
+### 1. Kiểm tra công cụ, build và khởi động
+
+Mở PowerShell trong thư mục `RideCloud_Nhom8`. Dùng `docker desktop start --detach` nếu Docker Desktop đang tắt. Context `desktop-linux` trỏ tới Linux Engine của Docker Desktop. [Lệnh khởi động Docker Desktop](https://docs.docker.com/reference/cli/docker/desktop/start/)
+
+```powershell
+docker desktop status
+docker desktop start --detach
+docker --version
+docker compose version
+docker --context desktop-linux version --format '{{.Server.Os}} {{.Server.Version}}'
+python scripts/setup_env.py
+docker --context desktop-linux compose config --quiet
+docker --context desktop-linux compose --progress plain --parallel 1 build
+docker --context desktop-linux compose up -d --no-build --wait --wait-timeout 300 mysql user-service driver-service ride-service payment-service
+```
+
+`setup_env.py` tạo `.env` ở lần đầu và dùng lại file ở các lần sau. `config --quiet` kiểm tra cú pháp và cấu hình ở chế độ im lặng. Dockerfile backend dùng Maven và JDK 21 để build JAR, rồi dùng JRE 21 để chạy. Dockerfile frontend dùng Node.js 22 để build và chạy Next.js. MySQL dùng image `mysql:8.4`. `--wait` đợi các container sẵn sàng. [Các tùy chọn của `docker compose up`](https://docs.docker.com/reference/cli/docker/compose/up/)
+
+Khi bốn backend Docker sẵn sàng, dừng phiên chạy local bằng `Ctrl+C` nếu phiên đó đang giữ cổng 3000. Sau đó bật frontend và kiểm tra trạng thái.
+
+```powershell
+docker --context desktop-linux compose up -d --wait --wait-timeout 300
+docker --context desktop-linux compose ps
+Invoke-RestMethod http://localhost:3000/api/system/health
+```
+
+Frontend dùng cổng 3000 trên Windows. Bốn backend và MySQL giao tiếp trong mạng `ridecloud_app`. Log build của lần này nằm ở `data/logs/docker-build-20261202-172859.log`.
+
+### 2. Lỗi khởi động và cách sửa
+
+Ở lần chạy đầu, User và Payment Service báo `Communications link failure`. MySQL đang dùng máy chủ tạm qua Unix socket để chạy `docker/mysql/01-init.sh`. Healthcheck cũ báo MySQL sẵn sàng trong lúc cổng TCP 3306 còn đóng. [Mã khởi tạo image MySQL 8.4](https://github.com/docker-library/mysql/blob/master/8.4/docker-entrypoint.sh)
+
+Đã sửa healthcheck trong `compose.yaml` để xác thực và chạy `SELECT 1` qua TCP ở `127.0.0.1:3306`. Khi truy vấn thành công, điều kiện `service_healthy` cho phép backend khởi động. Sau khi áp dụng cấu hình, container MySQL được tạo lại với volume `ridecloud_mysql-data` đang có. Kiểm thử riêng với MySQL mới trên vùng lưu tạm đã cho thấy Payment Service đạt `healthy` ngay lần khởi động đầu.
+
+### 3. Xác nhận kết nối vào đúng database
+
+Đã đọc các kết nối đang mở qua `performance_schema.threads` trong MySQL và đối chiếu với quyền trong `mysql.db`.
+
+| Backend | Tài khoản MySQL | Database | Kết nối đang mở | Bảng kiểm tra |
+|---|---|---|---:|---|
+| User Service | `user_app` | `ridecloud_user` | 5 | `accounts` |
+| Driver Service | `driver_app` | `ridecloud_driver` | 5 | `drivers`, `reservations` |
+| Ride Service | `ride_app` | `ridecloud_ride` | 5 | `rides` |
+| Payment Service | `payment_app` | `ridecloud_payment` | 5 | `payments` |
+
+Có thể kiểm tra lại các kết nối bằng lệnh sau. Mật khẩu được lấy từ biến môi trường bên trong container MySQL.
+
+```powershell
+@'
+SELECT PROCESSLIST_USER, PROCESSLIST_DB, COUNT(*) AS connections
+FROM performance_schema.threads
+WHERE PROCESSLIST_USER IN ('user_app','driver_app','ride_app','payment_app')
+  AND PROCESSLIST_DB IS NOT NULL
+GROUP BY PROCESSLIST_USER, PROCESSLIST_DB
+ORDER BY PROCESSLIST_USER;
+'@ | docker --context desktop-linux compose exec -T mysql sh -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysql --protocol=socket --user=root --batch'
+```
+
+### 4. Kết quả demo và giữ dữ liệu sau restart
+
+Đã chạy các API mà web sử dụng cho chuyến **Chợ Bến Thành → Nhà thờ Đức Bà**. Khách `khach` đặt chuyến và `taixe1` được phân công. Luồng đi từ `ASSIGNED` qua `ACCEPTED` và `IN_PROGRESS` đến `COMPLETED`. Đã kiểm tra vị trí giả lập của tài xế và thanh toán mô phỏng thành công.
+
+| Trường | Trước và sau khi restart |
+|---|---|
+| ID chuyến | `3b3e6917-072f-4236-a1a1-70502ac989ae` |
+| Trạng thái chuyến | `COMPLETED` |
+| Trạng thái thanh toán | `SUCCESS` |
+| Cước | 22.000 đ |
+| Biên nhận | `DEMO-DF22CF35` |
+
+Đã restart cả sáu container bằng `docker compose restart --timeout 30`, chờ hệ thống sẵn sàng rồi đọc lại lịch sử và thanh toán qua web. Các bản ghi trong `ridecloud_ride.rides` và `ridecloud_payment.payments` khớp trước và sau restart. MySQL vẫn dùng volume `ridecloud_mysql-data` tại `/var/lib/mysql`. Bốn file H2 trong `data/` giữ nguyên giá trị SHA-256 từ lúc dừng phiên local đến hết lần kiểm tra Docker. [Cách Docker giữ dữ liệu trong volume](https://docs.docker.com/engine/storage/volumes/)
+
+Khi restart đồng loạt, log ghi các backend khởi động trước lúc MySQL mở cổng và phải tự khởi động lại. Ở lần thử tiếp theo, cặp lệnh `stop` và `up` dưới đây đã khởi động MySQL trước. Log ghi MySQL sẵn sàng qua TCP lúc 18:11:36 và các backend bắt đầu từ 18:11:40 (giờ Việt Nam). Cả sáu container đạt `healthy` với `RestartCount` bằng 0, và phép đối chiếu qua API lẫn MySQL vẫn cho cùng chuyến, cước và biên nhận.
+
+```powershell
+docker --context desktop-linux compose stop --timeout 30
+docker --context desktop-linux compose up -d --no-build --wait --wait-timeout 300
+docker --context desktop-linux compose ps
+```
+
+Mở web, đăng nhập lại **Khách demo** và vào **Chuyến của tôi** để xem chuyến thử. Màn hình **Hệ thống demo** hiển thị trạng thái của bốn backend.
+
+## Chạy lại backend test
+
+Tại thư mục gốc, sau khi cài JDK 21/Python:
+
+```powershell
+python scripts/check_all.py --build
+```
+
+Script dùng cổng 18081–18084, database tạm, tự khởi động/dừng các service. Chỉ khi mọi assertion đều qua mới ghi file JSON thành công. Nếu kiểm tra lỗi, terminal trả mã lỗi; không lấy JSON của lần cũ làm kết quả lần mới.
+
+Có thể chạy riêng JUnit bằng Maven trong thư mục backend:
+
+```powershell
+.\mvnw.cmd test
+```
+
+Linux/macOS: `./mvnw test`.
+
+## Chạy lại UI test
+
+Cần JAR đã build, Node, Python và trình duyệt Playwright. Đây là bộ test tùy chọn, không phải điều kiện sử dụng ứng dụng:
+
+```powershell
+cd frontend
+npm ci
+npm run build
+cd ../tests/ui
+npm ci
+npx playwright install chromium
+cd ../..
+python scripts/check_browser.py
+```
+
+Script dùng cổng 28081–28084 và 3300, tạo database tạm, tự đóng sau kiểm thử. Ghi ảnh và JSON tại docs. Nếu trình duyệt tự động không tải được do mạng, vẫn có thể chạy demo thủ công bằng runner local; chưa chạy được test thì không ghi là test đã qua trên máy nhóm.
+
+Trên máy Windows đã cài Chrome, có thể dùng Chrome hiện có sau khi cài các gói trong `tests/ui` và build frontend. Phiên kiểm thử dùng hồ sơ trình duyệt tạm.
+
+```powershell
+$env:BROWSER_EXECUTABLE = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
+python scripts/check_browser.py
+```
+
+## Kiểm tra thủ công trước khi nộp
+
+| Thao tác | Kết quả mong đợi |
+|---|---|
+| Đăng ký khách/tài xế mới | Role đúng, tài xế cần hồ sơ xe và bật sẵn sàng |
+| Hai điểm trùng nhau | Không tạo báo giá/không cho đặt |
+| Không có tài xế rảnh gần đó | Thông báo rõ, khách có thể đặt lại |
+| Nhận → bắt đầu → hoàn thành | Trạng thái đúng ở cả khách và tài xế |
+| Khách khác gọi API một chuyến | 403, không được đọc/sửa chuyến |
+| Hoàn thành rồi thanh toán | Nhận đúng giá server và biên nhận DEMO |
+| Bấm thanh toán lại | Không phát sinh giao dịch thành công thứ hai |
+| Ngắt Driver khi hoàn thành | Cờ releasePending được giữ và tự đồng bộ khi phục hồi |
+| Restart app/container | Lịch sử còn lưu nếu chưa xóa file DB/volume |
+| HTTPS/GPS trên thiết bị nhóm | Xin quyền đúng và cập nhật tọa độ, ghi kết quả thực tế |
+
+## Ghi chú môi trường tự động
+
+Trình duyệt của máy tạo gói sử dụng HTTPS proxy của môi trường để tải ảnh OpenStreetMap. Tùy chọn bỏ xác minh chứng chỉ được bật **chỉ ở browser kiểm thử này** vì chứng chỉ proxy không nằm trong kho chứng chỉ của Chrome headless. Hai biến `TEST_USE_PROXY` và `TEST_IGNORE_HTTPS_ERRORS` mặc định tắt khi chạy bộ test bình thường. Ứng dụng, Dockerfile và cấu hình HTTPS triển khai không tắt kiểm tra chứng chỉ. API local trong các kiểm thử này dùng HTTP loopback.

@@ -1,0 +1,118 @@
+name: ridecloud
+x-app-env: &app-env
+  JWT_SECRET: ${JWT_SECRET:?Run python scripts/setup_env.py first}
+  INTERNAL_KEY: ${INTERNAL_KEY:?Run python scripts/setup_env.py first}
+  DEMO_MODE: ${DEMO_MODE:-true}
+  DRIVER_URL: http://driver-service:8082
+  RIDE_URL: http://ride-service:8083
+x-backend: &backend
+  restart: unless-stopped
+  depends_on:
+    mysql:
+      condition: service_healthy
+  networks: [app]
+  healthcheck:
+    test: [CMD-SHELL, 'curl -fsS http://localhost:$$PORT/actuator/health || exit 1']
+    interval: 15s
+    timeout: 5s
+    retries: 12
+    # Bốn JVM khởi động cùng lúc có thể cần hơn 5 phút trên Docker Desktop.
+    # Phép kiểm tra thành công vẫn cho frontend chạy ngay.
+    start_period: 5m
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Run setup_env.py}
+      USER_DB_PASSWORD: ${USER_DB_PASSWORD:?Run setup_env.py}
+      DRIVER_DB_PASSWORD: ${DRIVER_DB_PASSWORD:?Run setup_env.py}
+      RIDE_DB_PASSWORD: ${RIDE_DB_PASSWORD:?Run setup_env.py}
+      PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:?Run setup_env.py}
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./docker/mysql/01-init.sh:/docker-entrypoint-initdb.d/01-init.sh:ro
+    networks: [app]
+    healthcheck:
+      # MySQL sử dụng máy chủ tạm chỉ mở Unix socket trong bước tạo database.
+      test:
+        - CMD-SHELL
+        - >-
+          MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mysql --protocol=TCP --host=127.0.0.1
+          --port=3306 --user=root --connect-timeout=3 --silent --execute="SELECT 1"
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 40s
+  user-service:
+    <<: *backend
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      args: {SERVICE: user-service}
+    environment:
+      <<: *app-env
+      PORT: 8081
+      DB_URL: jdbc:mysql://mysql:3306/ridecloud_user?allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=UTC
+      DB_USER: user_app
+      DB_PASSWORD: ${USER_DB_PASSWORD}
+  driver-service:
+    <<: *backend
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      args: {SERVICE: driver-service}
+    environment:
+      <<: *app-env
+      PORT: 8082
+      DB_URL: jdbc:mysql://mysql:3306/ridecloud_driver?allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=UTC
+      DB_USER: driver_app
+      DB_PASSWORD: ${DRIVER_DB_PASSWORD}
+  ride-service:
+    <<: *backend
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      args: {SERVICE: ride-service}
+    environment:
+      <<: *app-env
+      PORT: 8083
+      DB_URL: jdbc:mysql://mysql:3306/ridecloud_ride?allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=UTC
+      DB_USER: ride_app
+      DB_PASSWORD: ${RIDE_DB_PASSWORD}
+  payment-service:
+    <<: *backend
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      args: {SERVICE: payment-service}
+    environment:
+      <<: *app-env
+      PORT: 8084
+      DB_URL: jdbc:mysql://mysql:3306/ridecloud_payment?allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=UTC
+      DB_USER: payment_app
+      DB_PASSWORD: ${PAYMENT_DB_PASSWORD}
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    ports: ['${APP_BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-3000}:3000']
+    environment:
+      USER_URL: http://user-service:8081
+      DRIVER_URL: http://driver-service:8082
+      RIDE_URL: http://ride-service:8083
+      PAYMENT_URL: http://payment-service:8084
+    depends_on:
+      user-service: {condition: service_healthy}
+      driver-service: {condition: service_healthy}
+      ride-service: {condition: service_healthy}
+      payment-service: {condition: service_healthy}
+    networks: [app]
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+networks:
+  app:
+volumes:
+  mysql-data:

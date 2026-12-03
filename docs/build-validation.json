@@ -1,0 +1,29 @@
+{
+  "date": "2026-12-03",
+  "java_target": 21,
+  "spring_boot": "3.5.16",
+  "backend_maven_package": "PASS",
+  "frontend_next_build": "PASS",
+  "frontend_typescript": "PASS",
+  "unit_test_reports": [
+    {
+      "suite": "vn.nhom8.ridecloud.ride.FareCalculatorTest",
+      "tests": 4,
+      "failures": 0,
+      "errors": 0,
+      "cases": [
+        "fareIsPositiveRoundedAndSymmetric",
+        "samePlaceIsRejected",
+        "invalidCoordinatesAreRejected",
+        "excessiveDistanceIsRejected"
+      ]
+    }
+  ],
+  "h2_api_checks_passed": 40,
+  "h2_browser_checks_passed": 24,
+  "docker_compose_runtime": "PASS",
+  "mysql_trip_persisted_after_restart": true,
+  "payment_container_outage_and_recovery_ui": "PASS",
+  "cloud_compose_config": "PASS",
+  "cloud_deployment": "NOT_RUN"
+}
