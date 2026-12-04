@@ -1820,6 +1820,32 @@ td small {
     animation: none;
   }
 }
+.admin-header { background: var(--nav); padding: 18px max(5vw, 18px); }
+.admin-header, .admin-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.admin-body { width: min(100% - 32px, 900px); margin: 32px auto; }
+.admin-body h1, .admin-row h2 { margin-bottom: 4px; }
+.admin-tabs, .admin-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.admin-tabs { margin: 24px 0 16px; }
+.admin-tabs button { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: white; border-radius: 9px; padding: 11px 14px; }
+.admin-tabs button[aria-selected="true"] { background: var(--teal-dark); color: white; }
+.admin-panel { padding: clamp(16px, 3vw, 30px); }
+.admin-panel > .admin-row { margin-bottom: 18px; }
+.admin-panel > label { max-width: 300px; }
+.admin-entry { padding: 16px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.admin-entry small { display: block; color: var(--muted); }
+.admin-entry p, .admin-entry small { margin: 5px 0; }
+.admin-actions, .review-form, .edit-driver form { margin-top: 12px; }
+.review-form { padding: 12px; background: var(--canvas); border-radius: 8px; }
+.review-form label { margin: 10px 0; }
+.review-form textarea { display: block; width: 100%; min-height: 4em; padding: 8px; margin-top: 5px; border: 1px solid var(--line); border-radius: 7px; font: inherit; }
+.edit-driver { margin-bottom: 12px; }
+.edit-driver summary { color: var(--teal-dark); cursor: pointer; }
+@media (max-width: 600px) {
+  .admin-tabs { display: grid; grid-template-columns: 1fr 1fr; }
+  .admin-tabs button { padding: 10px; }
+  .admin-header .brand small { display: none; }
+  .admin-entry .admin-row { flex-wrap: wrap; }
+}
 
 .trip-map-wrap {
   position: relative;

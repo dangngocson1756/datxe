@@ -2,10 +2,11 @@ export type User = {
   id: string;
   username: string;
   name: string;
-  role: "RIDER" | "DRIVER";
+  role: "RIDER" | "DRIVER" | "ADMIN";
 };
 export type Session = { token: string; user: User; expiresAt: string };
 export type Place = { label: string; lat: number; lng: number };
+export type Approval = "PENDING" | "APPROVED" | "REJECTED";
 export type Driver = {
   id: string;
   name: string;
@@ -18,6 +19,9 @@ export type Driver = {
   locationUpdatedAt: string;
   distanceKm?: number;
   currentRideId?: string;
+  approvalStatus?: Approval;
+  rejectReason?: string | null;
+  reviewedAt?: string | null;
 };
 export type Ride = {
   id: string;
@@ -98,6 +102,9 @@ export const labels: Record<string, string> = {
   AVAILABLE: "Sẵn sàng",
   BUSY: "Đang có chuyến",
   OFFLINE: "Ngoại tuyến",
+  PENDING: "Chờ duyệt",
+  APPROVED: "Đã duyệt",
+  REJECTED: "Đã từ chối",
 };
 export const money = (n: number) =>
   new Intl.NumberFormat("vi-VN", {

@@ -1,9 +1,9 @@
 import { labels } from "@/lib/api";
 
 const statusClass = (s: string) =>
-  s === "COMPLETED" || s === "SUCCESS"
+  s === "COMPLETED" || s === "SUCCESS" || s === "APPROVED"
     ? "success"
-    : s === "FAILED" || s === "CANCELLED"
+    : s === "FAILED" || s === "CANCELLED" || s === "REJECTED"
       ? "muted"
       : "pending";
 export default function Status({ value }: { value: string }) {

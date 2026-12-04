@@ -46,7 +46,7 @@ export default function LoginScreen({ onLogin, initialError }: LoginScreenProps)
         switchMode("login");
         setUsername(user.username);
         setNotice(mode === "DRIVER"
-          ? "Đã tạo tài khoản tài xế. Đăng nhập để thêm xe và nhận chuyến."
+          ? "Đã tạo tài khoản tài xế. Đăng nhập và khai xe để gửi hồ sơ chờ duyệt."
           : "Đã tạo tài khoản khách hàng. Đăng nhập để đặt chuyến đầu tiên.");
       } else {
         const session = await api<Session>("users/login", undefined, {

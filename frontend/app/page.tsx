@@ -4,6 +4,8 @@ import dynamic from "next/dynamic";
 import Brand from "@/components/Brand";
 import Status from "@/components/Status";
 import LoginScreen from "@/components/LoginScreen";
+import AdminScreen from "@/components/AdminScreen";
+import DriverVehicleForm from "@/components/DriverVehicleForm";
 import RideHistory from "@/components/RideHistory";
 import PaymentSummary from "@/components/PaymentSummary";
 import { poll } from "@/lib/poll";
@@ -84,6 +86,7 @@ export default function Home() {
     setLoginError("");
   }} />;
 
+  if (session.user.role === "ADMIN") return <AdminScreen key={session.token} session={session} logout={logout} />;
   return <Workspace key={session.token} session={session} logout={logout} />;
 }
 
@@ -107,9 +110,7 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
     [notice, setNotice] = useState(""),
     [connectionError, setConnectionError] = useState(""),
     [mapTarget, setMapTarget] = useState<"pickup" | "dropoff">("pickup");
-  const [vehicle, setVehicle] = useState("Xe 4 chỗ"),
-    [plate, setPlate] = useState(""),
-    [simulating, setSimulating] = useState(false);
+  const [simulating, setSimulating] = useState(false);
   const bookingKey = useRef<string | null>(null);
   const simTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const lifetime = useRef<AbortController | null>(null);
@@ -267,6 +268,15 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
         if (e instanceof ApiError && e.status < 500) bookingKey.current = null;
         throw e;
       }
+    });
+  }
+
+  function saveVehicle(vehicle: string, plate: string) {
+    void run("profile", async () => {
+      setOwn(await api<Driver>("drivers/me/profile", session.token, {
+        method: "PUT", body: { vehicle, plate }, signal: lifetime.current?.signal,
+      }));
+      setNotice("Đã lưu hồ sơ xe.");
     });
   }
   async function action(r: Ride, a: string) {
@@ -568,13 +578,22 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
                             </p>
                           </div>
                         </div>
+                        {own.approvalStatus === "PENDING" && <p className="connection-banner" role="status">Hồ sơ đang chờ admin duyệt</p>}
+                        {own.approvalStatus === "REJECTED" && <div className="inline-error" role="status">
+                          Hồ sơ đã bị từ chối. Lý do: {own.rejectReason}
+                          {own.currentRideId && <p>Bạn vẫn có thể hoàn thành chuyến đang chạy.</p>}
+                        </div>}
+                        {own.approvalStatus !== "APPROVED" && !own.currentRideId && <details className="edit-driver">
+                          <summary>Chỉnh sửa hồ sơ xe</summary>
+                          <DriverVehicleForm driver={own} busy={!!busy} save={saveVehicle} />
+                        </details>}
                         <button
                           className={
                             own.status === "OFFLINE"
                               ? "primary wide"
                               : "secondary wide"
                           }
-                          disabled={!!busy || own.status === "BUSY"}
+                          disabled={!!busy || own.status === "BUSY" || own.approvalStatus !== "APPROVED"}
                           onClick={() =>
                             void run("online", async () => {
                               setOwn(
@@ -633,45 +652,7 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
                         )}
                       </>
                     ) : (
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          void run("profile", async () => {
-                            setOwn(
-                              await api<Driver>(
-                                "drivers/me/profile",
-                                session.token,
-                                { method: "PUT", body: { vehicle, plate } },
-                              ),
-                            );
-                          });
-                        }}
-                      >
-                        <p className="subtle">
-                          Tạo hồ sơ xe để bắt đầu nhận chuyến.
-                        </p>
-                        <label>
-                          Tên xe
-                          <input
-                            value={vehicle}
-                            onChange={(e) => setVehicle(e.target.value)}
-                            maxLength={40}
-                            required
-                          />
-                        </label>
-                        <label>
-                          Biển số
-                          <input
-                            value={plate}
-                            onChange={(e) => setPlate(e.target.value)}
-                            maxLength={20}
-                            required
-                          />
-                        </label>
-                        <button className="primary wide" disabled={!!busy}>
-                          Lưu hồ sơ xe
-                        </button>
-                      </form>
+                      <DriverVehicleForm busy={!!busy} save={saveVehicle} />
                     )}
                   </article>
                 ) : !active &&
@@ -1055,7 +1036,7 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
                     </div>
                     {isDriver ? (
                       <ol className="driver-steps">
-                        <li>Bật trạng thái sẵn sàng và cập nhật vị trí.</li>
+                        <li>Sau khi hồ sơ được duyệt, chọn vị trí và bật sẵn sàng.</li>
                         <li>Nhận chuyến khi khách đặt xe gần bạn.</li>
                         <li>Bắt đầu, cập nhật vị trí rồi hoàn thành chuyến.</li>
                       </ol>
