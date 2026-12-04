@@ -1,19 +1,90 @@
 # Kiểm thử và giới hạn xác minh
 
-Các kết quả máy đọc được nằm trong `test-results.json` và `ui-test-results.json`. Các lần kiểm tra dưới đây sử dụng dữ liệu demo riêng, không phải dữ liệu người dùng thật.
+## Cập nhật biểu giá mở cửa & tối ưu hạ tầng (Giai đoạn 1) · 04/12/2026
 
-## Kiểm thử bản sửa ngày 03/12/2026
+| Phép kiểm | Môi trường và kết quả |
+|---|---|
+| `mvn -B test` (container `maven:3.9-eclipse-temurin-21`) | Java 21. **15/15 JUnit** gồm 4 ca `AdminAccountTest`, 4 ca `DriverApprovalTest` và 7 ca `FareCalculatorTest` (cước tối thiểu 15.000 đ trong 2 km đầu, 8.000 đ/km tiếp theo, đối xứng hai chiều, cấu hình tùy chỉnh và đầu vào sai). |
+| `python scripts/check_all.py --docker --build` | Bốn backend container mới build và bốn database MySQL cô lập. **62/62** kiểm tra nghiệp vụ và HTTP (bao gồm kiểm tra chuyến ≤ 2 km trả 15.000 đ và chuyến 2,20 km trả 16.600 đ). [Kết quả MySQL](test-results-mysql.json) |
+| `npm run typecheck`, `npm run build` & `node tests/ui/check_ui.cjs` | Next.js production + TypeScript build thành công. Ba phiên Chrome (1440×1000 và 390×844) với 4 backend Docker/MySQL cô lập qua **39/39** (tuyến PTIT · Man Thiện → Landmark 81 dài 12,96 km, cước **102.680 đ**, hiển thị giá mở cửa 15.000 đ/2 km đầu + 10,96 km × 8.000 đ/km). [Chrome MySQL](ui-test-results-mysql.json) |
+| `docker compose config --quiet` | Đạt cả `compose.yaml` lẫn cấu hình kết hợp `compose.cloud.yml`. |
+
+*Ghi chú:* Bộ test H2 runner trực tiếp trên máy Windows (`scripts/check_all.py` không có `--docker` và `scripts/check_browser.py`) chưa chạy lại sau thay đổi biểu giá vì máy hiện không có JDK trong PATH; toàn bộ 15 ca JUnit vẫn chạy trực tiếp với H2 trong container Maven.
+
+## Bản quản trị trên nhánh `feature/admin` (mốc trước biểu giá mở cửa) · 04/12/2026
+
+| Phép kiểm | Môi trường và kết quả |
+|---|---|
+| Maven `package` | Java 21. **13/13 JUnit** gồm 4 ca đăng ký/khởi tạo admin và bảo vệ thông tin đăng nhập, 4 ca duyệt/thu hồi/phân quyền và 5 ca tính cước. |
+| `python scripts/check_all.py` | Bốn backend và bốn file H2 tạm. **61/61** kiểm tra nghiệp vụ và HTTP. |
+| `python scripts/check_all.py --docker` | Bốn backend trong container và bốn database MySQL thử. **61/61** cho cùng các ca API, gồm tranh chấp giữ xe, duyệt đồng thời và dừng/mở lại Driver. [Kết quả MySQL](test-results-mysql.json) |
+| `npm run build` và `python scripts/check_browser.py` | Frontend production và TypeScript build thành công. Ba phiên Chrome với H2 qua **39/39**. |
+| `node tests/ui/check_ui.cjs` trên web Docker | Ba phiên Chrome với MySQL 8.4.13 trên volume hiện hữu qua **39/39**. |
+
+Sáu đường dẫn quản trị đã trả đúng 401 khi thiếu JWT và 403 cho cả RIDER lẫn DRIVER, kể cả khi gọi qua proxy. Bốn lệnh duyệt đồng thời chỉ tạo một quyết định. Thu hồi tài xế rảnh đưa hồ sơ về OFFLINE, thu hồi khi đang có chuyến vẫn cho phép hoàn thành. Đã thử trạng thái tải, lỗi và thử lại ở tab quản trị, hiển thị 390 px, đổi phiên, giữ biên nhận khi phản hồi đặt xe về muộn và phục hồi khi ngắt đường đọc Payment. [API H2](test-results.json) · [Chrome H2](ui-test-results.json) · [Chrome MySQL](ui-test-results-mysql.json)
+
+Trên bản Docker, tài xế mới lưu hồ sơ, admin xác nhận duyệt, tài xế chọn vị trí và bật sẵn sàng. Khách đăng ký, đăng nhập và đi trọn chuyến `3600d5b2-23d5-48cc-b3f5-0f289695cd79`, PTIT · Man Thiện → Landmark 81. Cước chốt và cước thanh toán đều là **103.680 đ cho 12,96 km**. Admin thấy kết quả lần 1 FAILED, lần 2 SUCCESS và cùng biên nhận tổng của chuyến. Truy vấn API quản trị và MySQL cũng trả đúng giá **22.000 đ** cho hai chuyến cũ.
+
+### Đối chiếu nâng cấp MySQL
+
+Trước khi thay image đã ghi dấu đối chiếu cho **11 tài khoản, 6 hồ sơ tài xế, 8 lượt giữ xe, 8 chuyến, 6 thanh toán và 8 lần thử**. Khi dựng lại image trên `ridecloud_mysql-data`, Hibernate thêm cột trạng thái với mặc định APPROVED cho hồ sơ đã tồn tại. Driver Service chuyển giá trị mặc định của cột sang PENDING cho hồ sơ tạo tiếp theo. Sau khi khởi động, cả sáu hồ sơ cũ đều APPROVED, từng bản ghi gốc đều khớp. Backfill giữ trống ngày duyệt vì chưa có quyết định thủ công trong quá khứ. [Hướng dẫn khởi động](../README.md)
+
+Để tự đối chiếu trên máy có volume cũ, chọn một đường dẫn mới trong thư mục tạm rồi chạy từ thư mục dự án. Giữa hai lần lấy số liệu, tạm dừng các thao tác đặt xe hoặc sửa hồ sơ để kết quả phản ánh riêng việc nâng cấp.
+
+```powershell
+$snapshot = Join-Path $env:TEMP ("ridecloud-" + [guid]::NewGuid() + ".json")
+python scripts/check_admin_upgrade.py capture $snapshot
+docker compose up -d --build --wait --wait-timeout 600
+python scripts/check_admin_upgrade.py verify $snapshot
+```
+
+Script chỉ đọc database và lưu ID cùng dấu băm của từng bản ghi. Có thể dùng cùng cách cho lần dừng/mở lại kế tiếp. Cấu hình cloud đã qua kiểm tra với `docker compose -f compose.yaml -f compose.cloud.yml config --quiet` và từ chối cấu hình thiếu `ADMIN_PASSWORD`. VM công khai, GPS thiết bị và nhà cung cấp thanh toán chưa được thử.
+
+**Giữ dữ liệu sau restart.** Sau kịch bản ba cửa sổ, đã dừng toàn bộ sáu container bằng `docker compose stop --timeout 45` rồi mở lại có chờ healthcheck. Dấu SHA-256 của hai tệp đối chiếu trước và sau giống nhau. Bảy bảng giữ đủ 15 tài khoản, 7 hồ sơ xe, 11 lượt giữ xe, 11 chuyến, 7 thanh toán, 10 lần thử và 3 dòng nhật ký. API sau khi đăng nhập lại bằng khách và admin trả đúng hai lần thử, biên nhận `DEMO-5527BC553E8047F38FFBCE1EC5914232` và ba quyết định APPROVE → REJECT → APPROVE của hồ sơ thử. Bốn backend kết nối đúng bốn database của mình. Trang chủ trả HTTP 200 và sáu container đều healthy. [Số liệu đối chiếu](build-validation.json)
+
+Ở lượt đầu trên H2, phép đối chiếu trạng thái tài xế sau khi dừng tiến trình Driver trên Windows bị lỗi. Runner local dùng `WRITE_DELAY=0` để H2 ghi ngay giao dịch đã commit. Bộ API chạy lại đã xác nhận quyết định thu hồi còn sau restart và tài xế trở về OFFLINE sau khi nhả chuyến.
+
+## Mốc trước khi thêm admin · 03–04/12/2026
+
+Các kết quả trong mục này thuộc commit `9378c67`. Các tệp JSON ở đầu trang thuộc bản quản trị.
+
+| Phép kiểm | Môi trường | Kết quả |
+|---|---|---|
+| Maven `package` và `FareCalculatorTest` | JDK 21 | 5/5. Kiểm tra cước theo chiều dài hai đoạn, đổi chiều tuyến, chuyến ngắn và tọa độ sai. |
+| `python scripts/check_all.py` | 4 JVM, 4 file H2 tạm | 47/47. Đăng ký rồi đăng nhập, chốt giá, phân quyền, xử lý đồng thời, lưu từng lần thanh toán và đọc lại sau khi khởi động lại. |
+| `npm run build` rồi `python scripts/check_browser.py` | Next.js production, Chrome, H2 | 30/30. Hai tài khoản tự đăng ký trong hai cửa sổ. Có thử giao diện rộng 390 px, hủy chuyến, mất kết nối đọc Payment, đổi tài khoản và giữ biên nhận đang xem khi phản hồi đặt xe đến muộn. |
+
+Tuyến PTIT · Man Thiện → Landmark 81 hiển thị 12,96 km × 8.000 đ/km = 103.680 đ. Khách thấy tài xế mô phỏng tới điểm đến, thất bại ở lần thanh toán đầu và nhận biên nhận ở lần thứ hai. Lỗi Leaflet khi đổi màn hình trong lúc bản đồ đang đổi mức thu phóng đã được sửa. Lần chạy H2 của phiên bản này ghi nhận 0 lỗi JavaScript. Xem kết quả cũ bằng `git show 9378c67:docs/ui-test-results.json`.
+
+### Docker Compose và MySQL 8.4.13 · 04/12/2026
+
+Hai cửa sổ Chrome đã qua **30/30 kiểm tra** với web tại `localhost:3000` và bốn backend trong Docker. Khi khách mở lịch sử trong lúc máy chủ đã tạo chuyến mới nhưng chưa trả lời, phiên bản trước có thể chuyển người dùng về chuyến mới. Bộ kiểm thử giữ lại phản hồi đặt xe để tái hiện lỗi. Sau khi sửa `frontend/app/page.tsx`, giao diện giữ nguyên biên nhận khách đang xem và cho quay về chuyến đang hoạt động.
+
+Chuyến `79876e46-2097-4150-8c1d-33c986e3dcaf` có cước **103.680 đ**. Truy vấn trực tiếp MySQL và API đều trả đúng hai lần thử. Bên dưới là giờ Việt Nam.
+
+| Lần | Thời điểm | Kết quả |
+|---|---|---|
+| 1 | 06:39:42, 04/12/2026 | `FAILED` |
+| 2 | 06:39:45, 04/12/2026 | `SUCCESS`, biên nhận `DEMO-62BE15807EDD47FA8C330D67F8246426` |
+
+Ở chuyến kiểm tra khác, bốn yêu cầu thất bại cùng khóa chỉ tạo một lần thử. Bốn yêu cầu thành công đến đồng thời sau đó đều nhận chung một biên nhận. Dù phía khách gửi số tiền 1 đồng, Payment vẫn ghi đúng cước đã chốt ở Ride. Danh sách kết nối MySQL cho thấy mỗi tài khoản ứng dụng đang dùng đúng database riêng của service tương ứng.
+
+Khi dừng riêng container Payment, cửa sổ khách rộng 390 px báo **Chưa lấy được trạng thái thanh toán**, ẩn biên nhận và chặn gửi. API Ride trả 200, API Payment trả 503. Sau `docker compose stop --timeout 45` và `docker compose up -d --no-build --wait --wait-timeout 600`, cả sáu container đạt `healthy`. Cửa sổ đang mở hiển thị lại đúng biên nhận và hai dòng lịch sử. Kết quả đối chiếu API và SQL trước/sau trùng khớp trên cùng volume `ridecloud_mysql-data`. Hai biên nhận `DEMO-82CC73AC` và `DEMO-DF22CF35` giữ nguyên cước 22.000 đ mỗi chuyến. Xem mốc lịch sử bằng `git show 9378c67:docs/build-validation.json`.
+
+## Các lần kiểm thử trước khi đổi biểu cước và luồng đăng ký
+
+Phần dưới ghi kết quả của các phiên bản trước. Hai biên nhận 22.000 đ dùng để đối chiếu dữ liệu lịch sử. Kết quả API và giao diện trước khi đổi cước có trong commit `f68ea7b656f2`.
 
 ### Backend và H2
 
-- Maven đã đóng gói đủ bốn backend bằng JDK 21. Cả 4 kiểm thử JUnit của `FareCalculatorTest` đều qua.
+- Ở phiên bản này, Maven đóng gói đủ bốn backend bằng JDK 21. Cả 4 kiểm thử JUnit của `FareCalculatorTest` đều qua.
 - `python scripts/check_all.py` chạy bốn JVM trên bốn database H2 tạm. **40/40 kiểm tra qua**, bao gồm phân quyền khách/tài xế, dữ liệu đầu vào, cước do máy chủ tính, vị trí và giữ chỗ khi hai khách cùng đặt. Có kiểm tra gửi lại cùng thao tác nhận/bắt đầu/hoàn thành và đối chiếu thời điểm của từng bước.
-- Bộ kiểm thử đã dừng Driver khi Ride hoàn thành chuyến và xác nhận tài xế tự được trả về trạng thái sẵn sàng khi Driver chạy lại. Các trường hợp thanh toán thất bại, gửi lại, bốn yêu cầu đồng thời và đọc lại biên nhận sau khi khởi động lại cả bốn JVM đều qua. Danh sách từng phép kiểm tra nằm trong [test-results.json](test-results.json).
+- Bộ kiểm thử đã dừng Driver khi Ride hoàn thành chuyến và xác nhận tài xế tự được trả về trạng thái sẵn sàng khi Driver chạy lại. Các trường hợp thanh toán thất bại, gửi lại, bốn yêu cầu đồng thời và đọc lại biên nhận sau khi khởi động lại cả bốn JVM đều qua.
 - Trên máy Windows này có lần cả bốn JVM chưa sẵn sàng sau 120 giây. Runner hiện chờ tối đa 300 giây, tiếp tục ngay khi các service sẵn sàng và chỉ ra service cần kiểm tra nếu hết giờ.
 
 ### Giao diện trên H2
 
-Hai phiên Chrome riêng đã đi qua đặt xe, nhận, bắt đầu, di chuyển, hoàn thành, thanh toán thất bại rồi thành công và xem lịch sử. **24/24 kiểm tra qua** với Next.js production và bốn backend H2 tạm. Chrome dùng khung nhìn 1440 × 1000 và 390 × 844. [Kết quả từng kiểm tra](ui-test-results.json)
+Hai phiên Chrome riêng đã đi qua đặt xe, nhận, bắt đầu, di chuyển, hoàn thành, thanh toán thất bại rồi thành công và xem lịch sử. **24/24 kiểm tra qua** với Next.js production và bốn backend H2 tạm. Chrome dùng khung nhìn 1440 × 1000 và 390 × 844.
 
 - Playwright giữ phản hồi Payment để kiểm tra lúc đang tải, ngắt đường đọc ở cửa sổ khách sau `UNPAID` và sau `SUCCESS`, rồi cho phép kết nối lại. Giao diện báo **Chưa lấy được trạng thái thanh toán**, ẩn biên nhận cũ và chặn gửi. Nút **Thử lại** khôi phục đúng kết quả cho chuyến đang mở.
 - Đổi từ chuyến đã trả sang chuyến chưa trả và đổi tài khoản khi yêu cầu cũ chưa xong đều cho kết quả đúng. Đăng xuất lúc tài xế đang mô phỏng đã dừng gửi vị trí và dừng các yêu cầu cập nhật của phiên đó.
@@ -43,7 +114,7 @@ Một lần khởi động sau khi Docker Desktop mở lại mất hơn 5 phút.
 | Tích hợp HTTP / bốn backend | 35 | 0 |
 | Giao diện trình duyệt | 17 | 0 |
 
-Frontend production build và TypeScript cũng thành công. File `build-validation.json` ghi lại môi trường và test JUnit.
+Frontend production build và TypeScript cũng thành công ở mốc này.
 
 ## Những gì đã kiểm tra
 
@@ -59,7 +130,7 @@ Frontend production build và TypeScript cũng thành công. File `build-validat
 
 - Triển khai VM và URL Google Cloud/Azure thuộc tài khoản nhóm.
 - Cổng thanh toán ngân hàng thực, hoàn tiền, webhook; chưa được tích hợp.
-- Vị trí từ thiết bị GPS vật lý ngoài đường; UI có API lấy vị trí nhưng demo tự động dùng tọa độ mẫu.
+- Vị trí từ thiết bị GPS vật lý ngoài đường. Giao diện hiện tại dùng tọa độ mô phỏng.
 - Kiểm thử tải production, nhiều replica, lỗi đồng thời nhiều dịch vụ, an ninh chuyên sâu.
 
 Các kiểm tra `check_all.py` dùng H2. Các kiểm tra Docker bên dưới chạy trên MySQL và có kết quả riêng.
@@ -150,7 +221,7 @@ docker --context desktop-linux compose up -d --no-build --wait --wait-timeout 30
 docker --context desktop-linux compose ps
 ```
 
-Mở web, đăng nhập lại **Khách demo** và vào **Chuyến của tôi** để xem chuyến thử. Màn hình **Hệ thống demo** hiển thị trạng thái của bốn backend.
+Mở web, đăng nhập bằng tài khoản mẫu `khach` và vào **Chuyến của tôi** để xem chuyến thử của phiên bản cũ. Màn hình **Hệ thống demo** hiển thị trạng thái của bốn backend.
 
 ## Chạy lại backend test
 
@@ -161,6 +232,14 @@ python scripts/check_all.py --build
 ```
 
 Script dùng cổng 18081–18084, database tạm, tự khởi động/dừng các service. Chỉ khi mọi assertion đều qua mới ghi file JSON thành công. Nếu kiểm tra lỗi, terminal trả mã lỗi; không lấy JSON của lần cũ làm kết quả lần mới.
+
+Để chạy cùng các ca API trên Docker/MySQL, build image theo README rồi chạy lệnh sau khi các cổng 18081–18084 còn trống.
+
+```powershell
+python scripts/check_all.py --docker
+```
+
+Bộ test tạo project Compose tên riêng, cấp thông tin đăng nhập ngẫu nhiên và dùng MySQL trong RAM. Bốn backend được khởi động lại trong lúc MySQL thử vẫn chạy. Container thử và mạng thử được dọn cuối lượt. Tệp kết quả là `docs/test-results-mysql.json`. Bản demo giữ dữ liệu riêng ở `ridecloud_mysql-data`.
 
 Có thể chạy riêng JUnit bằng Maven trong thư mục backend:
 
@@ -194,11 +273,35 @@ $env:BROWSER_EXECUTABLE = "$env:ProgramFiles\Google\Chrome\Application\chrome.ex
 python scripts/check_browser.py
 ```
 
+### Chạy cùng kịch bản giao diện trên Docker/MySQL
+
+Mở Docker theo README, cài gói trong `tests/ui` như phần trên rồi chạy tại thư mục gốc. Bộ kiểm thử đăng ký tài khoản hư cấu mới, tạo các chuyến thử và giữ chúng trong MySQL. Thư mục kết quả tách riêng để có thể so sánh với H2.
+
+```powershell
+$env:TEST_URL = "http://127.0.0.1:3000"
+$env:TEST_ADMIN_USERNAME = Read-Host "Tên đăng nhập admin của bản Docker"
+$env:TEST_ADMIN_PASSWORD = [Net.NetworkCredential]::new("", (Read-Host "Mật khẩu admin" -AsSecureString)).Password
+$env:TEST_ARTIFACT_DIR = Join-Path $env:TEMP "ridecloud-ui-mysql"
+$env:BROWSER_EXECUTABLE = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
+node tests/ui/check_ui.cjs
+$env:TEST_URL = $null
+$env:TEST_ARTIFACT_DIR = $null
+$env:TEST_ADMIN_USERNAME = $null
+$env:TEST_ADMIN_PASSWORD = $null
+```
+
+Để tự kiểm tra lưu dữ liệu, ghi lại cước, các lần thử và mã biên nhận trong **Chuyến của tôi → Chi tiết** của chuyến vừa thanh toán. Chạy hai lệnh dưới đây rồi mở lại đúng chuyến của cùng tài khoản.
+
+```powershell
+docker compose stop --timeout 45
+docker compose up -d --no-build --wait --wait-timeout 600
+```
+
 ## Kiểm tra thủ công trước khi nộp
 
 | Thao tác | Kết quả mong đợi |
 |---|---|
-| Đăng ký khách/tài xế mới | Role đúng, tài xế cần hồ sơ xe và bật sẵn sàng |
+| Đăng ký khách/tài xế mới | Role đúng, tài xế khai xe và chờ admin duyệt mới bật được sẵn sàng |
 | Hai điểm trùng nhau | Không tạo báo giá/không cho đặt |
 | Không có tài xế rảnh gần đó | Thông báo rõ, khách có thể đặt lại |
 | Nhận → bắt đầu → hoàn thành | Trạng thái đúng ở cả khách và tài xế |
@@ -207,7 +310,7 @@ python scripts/check_browser.py
 | Bấm thanh toán lại | Không phát sinh giao dịch thành công thứ hai |
 | Ngắt Driver khi hoàn thành | Cờ releasePending được giữ và tự đồng bộ khi phục hồi |
 | Restart app/container | Lịch sử còn lưu nếu chưa xóa file DB/volume |
-| HTTPS/GPS trên thiết bị nhóm | Xin quyền đúng và cập nhật tọa độ, ghi kết quả thực tế |
+| Vị trí mô phỏng | Tài xế chọn điểm đứng và chạy lộ trình, khách thấy xe di chuyển tới điểm đến. Trình duyệt không cần quyền vị trí |
 
 ## Ghi chú môi trường tự động
 

@@ -1,0 +1,20 @@
+# Ghép với compose.yaml bằng scripts/check_all.py --docker, luôn dùng project thử riêng.
+volumes: !reset {}
+services:
+  mysql:
+    volumes: !override
+      - type: tmpfs
+        target: /var/lib/mysql
+      - ./docker/mysql/01-init.sh:/docker-entrypoint-initdb.d/01-init.sh:ro
+  user-service:
+    image: ridecloud-user-service
+    ports: ["127.0.0.1:18081:8081"]
+  driver-service:
+    image: ridecloud-driver-service
+    ports: ["127.0.0.1:18082:8082"]
+  ride-service:
+    image: ridecloud-ride-service
+    ports: ["127.0.0.1:18083:8083"]
+  payment-service:
+    image: ridecloud-payment-service
+    ports: ["127.0.0.1:18084:8084"]

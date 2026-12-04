@@ -1,30 +1,45 @@
 {
-  "passed": 24,
+  "passed": 39,
   "failed": 0,
   "checks": [
-    "Hiển thị trang đăng nhập và tài khoản demo",
-    "Khách đăng nhập, nhận báo giá và thấy điểm đón/đến trên bản đồ",
+    "Trang đăng nhập có lối đăng ký riêng cho khách và tài xế",
+    "Hồ sơ mới hiện PENDING, tài xế chưa thể bật sẵn sàng",
+    "Màn hình admin có bốn tab, trạng thái đang tải, lỗi kết nối và thử lại thành công",
+    "Admin xác nhận duyệt đúng hồ sơ và cửa sổ tài xế tự mở nút sẵn sàng",
+    "Tài xế tự đăng ký, đăng nhập, lưu hồ sơ xe, chọn vị trí mẫu và bật sẵn sàng",
+    "Khách tự đăng ký, đăng nhập riêng rồi mới xem báo giá và đặt xe",
     "Tải được ảnh nền OpenStreetMap qua mạng",
     "Giao diện chặn điểm đến trùng điểm đón",
     "Chọn điểm đến bằng cách bấm bản đồ",
+    "Proxy bảo vệ đủ sáu API admin khi thiếu JWT và khi khách hoặc tài xế đăng nhập",
+    "Khách xem số km, đơn giá và tổng tiền đúng công thức trước khi đặt",
     "Đặt chuyến thành công và hiển thị tài xế được phân",
     "Tài xế nhận chuyến; trình duyệt khách tự cập nhật trạng thái",
     "Bắt đầu chuyến và ẩn thao tác hủy khi đang di chuyển",
-    "Geolocation của trình duyệt thử nghiệm truyền tọa độ đến Driver và khách đọc đúng",
+    "Khách đọc đúng vị trí tài xế đã chọn, trình duyệt giữ quyền vị trí mặc định",
     "Lộ trình giả lập cập nhật tọa độ qua Driver Service",
     "Đăng xuất dừng gửi vị trí và polling của phiên tài xế, đăng nhập lại tiếp tục chuyến",
+    "Mô phỏng tiếp tục sau đăng nhập lại và khách theo dõi được xe đến đúng điểm đến",
     "Hoàn thành chuyến và mở thanh toán cho khách",
     "Đang tải khóa nút thanh toán; chỉ UNPAID từ Payment mới hiển thị chờ thanh toán",
     "Ngắt kết nối đọc Payment, chặn gửi tiền, bấm thử lại khôi phục đúng trạng thái UNPAID",
     "Hiển thị giao dịch mô phỏng thất bại",
     "Thử lại thanh toán thành công và hiển thị biên nhận",
+    "Chi tiết giao dịch giữ cả hai lần thử cùng thời điểm và một biên nhận",
+    "Admin lọc chuyến, thấy trạng thái trống và đúng quãng đường, cước đã chốt",
+    "Admin xem hai lần thanh toán thất bại rồi thành công, cùng một biên nhận",
+    "Nhật ký quản trị hiển thị quyết định duyệt, vừa màn hình điện thoại 390 px",
     "Mất kết nối sau SUCCESS ẩn biên nhận cũ, phục hồi hiện lại đúng biên nhận",
     "Lịch sử hiển thị chuyến đã hoàn thành",
     "Màn hình hệ thống xác nhận cả bốn service hoạt động",
     "Bố cục điện thoại 390 px không tràn ngang",
+    "Phản hồi đặt chuyến đến muộn vẫn giữ biên nhận cũ mà khách đang xem",
+    "Xem lại biên nhận chuyến cũ trong lúc có chuyến mới rồi quay về đúng chuyến hiện tại",
     "Hủy trước khi bắt đầu và trở lại màn hình đặt xe",
+    "Thu hồi cần lý do, tài xế vẫn hoàn tất chuyến rồi về OFFLINE, nhật ký giữ lý do",
     "Đổi từ chuyến đã trả sang chuyến chưa trả; phản hồi cũ đến muộn không ghi đè",
     "Chuyển tài khoản trong lúc Payment đang trả lời; lịch sử tài khoản mới trống và riêng biệt",
+    "Bốn yêu cầu duyệt lại đồng thời chỉ thêm một quyết định và giữ tài xế ở OFFLINE",
     "Không có lỗi JavaScript pageerror trong luồng kiểm thử"
   ],
   "viewport": [
@@ -32,5 +47,12 @@
     "390×844"
   ],
   "browser": "158.0.8127.89",
-  "note": "Real local backend; demo accounts; simulated location and payment; screenshots use test data."
+  "sample": {
+    "rider": "khach_ui_566bebab",
+    "rideId": "c2147d27-f540-42fb-965d-0f1848868ab8",
+    "km": 12.96,
+    "fareVnd": 103680,
+    "receipt": "DEMO-37685A86974442B3BEF2094344B2F0FA"
+  },
+  "note": "Three independent browser contexts: rider, driver and admin. Simulated location and payment."
 }

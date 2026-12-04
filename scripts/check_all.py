@@ -1,9 +1,10 @@
-"""Kiểm thử tích hợp bằng HTTP trên 4 JVM thật, database H2 riêng trong thư mục tạm."""
+"""Kiểm thử HTTP với bốn backend, dùng H2 tạm hoặc Docker Compose/MySQL tách riêng."""
 
 from __future__ import annotations
-import argparse, concurrent.futures, json, tempfile, time, urllib.error, urllib.request, uuid
+import argparse, concurrent.futures, json, secrets, tempfile, time, urllib.error, urllib.request, uuid
 from pathlib import Path
 from run_local import Backend, ROOT, SERVICES, build
+from compose_test_backend import ComposeTestBackend
 
 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 OFFSET = 10000
@@ -56,18 +57,28 @@ def check(name, condition=True):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build", action="store_true")
-    parser.add_argument("--output", type=Path, default=ROOT / "docs/test-results.json")
+    parser.add_argument("--docker", action="store_true", help="Dùng project Compose và MySQL thử riêng")
+    parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    if args.build:
+    if args.output is None:
+        args.output = ROOT / "docs" / ("test-results-mysql.json" if args.docker else "test-results.json")
+    if args.build and not args.docker:
         build()
     suffix = uuid.uuid4().hex[:8]
     with tempfile.TemporaryDirectory(prefix="ridecloud-test-") as tmp:
-        backend = Backend(Path(tmp), OFFSET)
+        backend = ComposeTestBackend(Path(tmp)) if args.docker else Backend(Path(tmp), OFFSET)
+        admin_credentials = {"username": "admin_" + suffix, "password": secrets.token_urlsafe(32)}
+        backend.env.update(ADMIN_USERNAME=admin_credentials["username"], ADMIN_PASSWORD=admin_credentials["password"])
         try:
+            if args.build and args.docker:
+                backend.build()
             for name in SERVICES:
                 backend.start(name)
             backend.wait()
             check("Bốn service và bốn database khởi động độc lập")
+            admin = request("user", "/api/users/login", method="POST", body=admin_credentials)
+            admin_token = admin["token"]
+            check("Đăng nhập tài khoản quản trị được khởi tạo từ môi trường", admin["user"]["role"] == "ADMIN")
             request("ride", "/api/rides", expected=401)
             check("API chuyến từ chối khi thiếu JWT")
             request(
@@ -80,7 +91,7 @@ def main():
             check("API nội bộ từ chối khi thiếu khóa dịch vụ")
 
             def register(prefix, role="RIDER"):
-                return request(
+                account = request(
                     "user",
                     "/api/users/register",
                     method="POST",
@@ -92,8 +103,32 @@ def main():
                     },
                 )
 
+                assert account["role"] == role and "token" not in account and "password" not in account
+                session = request("user", "/api/users/login", method="POST",
+                                  body={"username": account["username"], "password": "Test@12345"})
+                assert session["user"] == account and session["token"]
+                return session
+
             a, b = register("rider_a_"), register("rider_b_")
             d = register("driver_", "DRIVER")
+            driver_id = d["user"]["id"]
+            profiles = "/api/drivers/admin/profiles"
+            audit_path = "/api/drivers/admin/audit"
+            ride_list = "/api/rides/admin/recent"
+            attempt_list = "/api/payments/admin/attempts"
+            decisions = profiles + "/" + driver_id
+            for service, path, method, body in [
+                ("driver", profiles, "GET", None), ("driver", audit_path, "GET", None),
+                ("driver", decisions + "/approve", "POST", None),
+                ("driver", decisions + "/reject", "POST", {"reason": "Kiểm thử"}),
+                ("ride", ride_list, "GET", None), ("payment", attempt_list, "GET", None),
+            ]:
+                for token, status in [(None, 401), (a["token"], 403), (d["token"], 403)]:
+                    request(service, path, token, method, body, expected=status)
+            check("6 endpoint quản trị trả 401 khi thiếu JWT và 403 cho cả RIDER lẫn DRIVER")
+            request("user", "/internal/users/registrations", admin_token, "POST", [driver_id], expected=401)
+            check("JWT admin không thay khóa nội bộ để đọc thông tin ngày đăng ký")
+            check("Đăng ký hai vai trò chỉ tạo tài khoản, phải đăng nhập mới nhận JWT")
             request(
                 "user",
                 "/api/users/register",
@@ -147,6 +182,44 @@ def main():
                 "PUT",
                 {"lat": 10.85, "lng": 106.82, "source": "DEMO"},
             )
+            pending = request("driver", profiles, admin_token)
+            profile = next(p for p in pending if p["id"] == driver_id)
+            check("Danh sách mặc định PENDING kèm tên đăng nhập, ngày đăng ký và xe",
+                  profile["username"] == d["user"]["username"] and bool(profile["registeredAt"])
+                  and profile["vehicle"] == "Xe kiểm thử" and profile["approvalStatus"] == "PENDING"
+                  and profile["reviewedAt"] is None)
+            request("driver", "/api/drivers/me/availability", d["token"], "PUT", {"online": True}, expected=409)
+            nearby = "/api/drivers/nearby?lat=10.85&lng=106.82"
+            assert not request("driver", nearby, a["token"])
+            request("driver", "/internal/drivers/reserve", method="POST",
+                    body={"rideId": str(uuid.uuid4()), "lat": 10.85, "lng": 106.82},
+                    internal_key=backend.env["INTERNAL_KEY"], expected=409)
+            check("PENDING không bật sẵn sàng, không vào nearby và không được giữ chỗ")
+            def review(action, reason=None, expected=200):
+                return request("driver", decisions + "/" + action, admin_token, "POST",
+                               {"reason": reason} if action == "reject" else None, expected=expected)
+
+            review("reject", "   ", expected=400)
+            review("reject", "Đối chiếu mẫu xe")
+            rejected = review("reject", "Yêu cầu lặp")
+            own = request("driver", "/api/drivers/me", d["token"])
+            check("Từ chối cần lý do, retry giữ lý do ban đầu",
+                  own["rejectReason"] == rejected["rejectReason"] == "Đối chiếu mẫu xe"
+                  and own["approvalStatus"] == "REJECTED")
+            request("driver", "/api/drivers/me/profile", d["token"], "PUT", {"vehicle":"Xe đã cập nhật","plate":"TEST-ONLY"})
+            request("driver", "/api/drivers/me/availability", d["token"], "PUT", {"online":True}, expected=409)
+            with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+                accepted = list(pool.map(lambda _: review("approve"), range(4)))
+            log = [x for x in request("driver", audit_path, admin_token) if x["targetDriverId"] == driver_id]
+            check("Bốn lệnh duyệt đồng thời trả cùng thời điểm và chỉ thêm một dòng APPROVE",
+                  len({x["reviewedAt"] for x in accepted}) == 1 and [x["action"] for x in log] == ["APPROVE", "REJECT"]
+                  and all(x["adminId"] == admin["user"]["id"] for x in log) and log[1]["reason"] == "Đối chiếu mẫu xe")
+            request("driver", "/api/drivers/me/availability", d["token"], "PUT", {"online": True})
+            review("reject", "Thu hồi khi đang online")
+            check("Thu hồi đưa tài xế rảnh về OFFLINE và loại khỏi ghép chuyến",
+                  request("driver", "/api/drivers/me", d["token"])["status"] == "OFFLINE"
+                  and not request("driver", nearby, a["token"]))
+            review("approve")
             request(
                 "driver",
                 "/api/drivers/me/availability",
@@ -188,8 +261,22 @@ def main():
             }
             q = request("ride", "/api/rides/quote", a["token"], "POST", body)
             check(
-                "Cước tính ở server và làm tròn 1.000 đ",
-                q["totalVnd"] > 12000 and q["totalVnd"] % 1000 == 0,
+                "Quãng đường 2,20 km áp dụng giá mở cửa 15.000 đ cho 2 km đầu và 8.000 đ/km tiếp theo (16.600 đ)",
+                q["distanceMethod"] == "DEMO_ROUTE" and q["distanceKm"] == 2.2
+                and q["baseFareVnd"] == 15000 and q["baseDistanceKm"] == 2.0
+                and q["totalVnd"] == 16600 and q["ratePerKm"] == 8000,
+            )
+            short_q = request("ride", "/api/rides/quote", a["token"], "POST", {
+                "pickupLabel": "Chợ Bến Thành",
+                "pickupLat": 10.7725,
+                "pickupLng": 106.6980,
+                "dropoffLabel": "Nhà thờ Đức Bà",
+                "dropoffLat": 10.7798,
+                "dropoffLng": 106.6990,
+            })
+            check(
+                "Chuyến trong phạm vi 2 km đầu trả đúng giá mở cửa 15.000 đ",
+                short_q["distanceKm"] <= 2.0 and short_q["totalVnd"] == 15000,
             )
             request(
                 "ride",
@@ -244,6 +331,9 @@ def main():
             ride = results[winner][1]
             rid = ride["id"]
             key = keys[winner]
+            check("Quãng đường, điểm rẽ, biểu giá và tổng cước chốt đúng báo giá",
+                  all(ride[k] == q[k] for k in ["distanceKm", "viaLat", "viaLng", "baseFareVnd", "baseDistanceKm", "ratePerKm"])
+                  and ride["fareVnd"] == q["totalVnd"])
             check(
                 "Chuyến được phân đúng tài xế",
                 ride["driverId"] == d["user"]["id"] and ride["status"] == "ASSIGNED",
@@ -313,6 +403,10 @@ def main():
                 expected=409,
             )
             check("Không hủy chuyến đang di chuyển")
+            review("reject", "Đang đối chiếu lại hồ sơ")
+            same = request("driver", "/api/drivers/me", d["token"])
+            check("Thu hồi giữa chuyến giữ nguyên tài xế và mã chuyến đang phục vụ",
+                  same["status"] == "BUSY" and same["currentRideId"] == rid and same["approvalStatus"] == "REJECTED")
             request(
                 "driver",
                 "/api/drivers/me/location",
@@ -359,14 +453,18 @@ def main():
                     break
                 time.sleep(1)
             driver = request("driver", "/api/drivers/me", d["token"])
-            check(
-                "Tự đồng bộ giải phóng tài xế sau khi dịch vụ phục hồi",
-                not done["releasePending"]
-                and driver["status"] == "AVAILABLE"
-                and driver["currentRideId"] is None,
-            )
+            recovered = (done["releasePending"], driver["status"], driver["approvalStatus"], driver["currentRideId"])
+            assert recovered == (False, "OFFLINE", "REJECTED", None), f"Trạng thái sau khi nhả tài xế: {recovered}"
+            check("Tự đồng bộ giải phóng tài xế về OFFLINE sau khi dịch vụ phục hồi")
+            review("approve")
+            request("driver", "/api/drivers/me/availability", d["token"], "PUT", {"online": True})
             repeated = request("ride", f"/api/rides/{rid}/complete", d["token"], "POST", {})
             check("Gửi lại hoàn thành giữ nguyên thời điểm kết thúc", done["completedAt"] == repeated["completedAt"])
+            request("ride", f"/api/rides/{rid}/tracking", customer["token"], expected=409)
+            check("Lịch sử chuyến đã kết thúc không tiết lộ vị trí hiện tại của tài xế")
+            request("payment", "/api/payments", d["token"], "POST",
+                    {"rideId": rid, "outcome": "SUCCESS"}, uuid.uuid4().hex, expected=403)
+            check("Tài xế không thể thanh toán thay khách")
             badkey = uuid.uuid4().hex
             failed = request(
                 "payment",
@@ -392,6 +490,15 @@ def main():
                 "Retry cùng yêu cầu thất bại không tăng số lần thu",
                 repeat["attempts"] == 1,
             )
+            request("payment", "/api/payments", customer["token"], "POST",
+                    {"rideId": rid, "outcome": "FAILED"}, uuid.uuid4().hex)
+            old_retry = request("payment", "/api/payments", customer["token"], "POST",
+                                {"rideId": rid, "outcome": "FAILED"}, badkey)
+            check("Gửi lại khóa thất bại cũ sau một lần thử khác không thêm dòng",
+                  old_retry["attempts"] == len(old_retry["history"]) == 2)
+            request("payment", "/api/payments", customer["token"], "POST",
+                    {"rideId": rid, "outcome": "SUCCESS"}, badkey, expected=409)
+            check("Không đổi kết quả của lần thử cũ bằng cách tái sử dụng khóa")
             paid = request(
                 "payment",
                 "/api/payments",
@@ -404,8 +511,13 @@ def main():
                 "Thanh toán dùng giá server, bỏ qua giá giả từ client",
                 paid["status"] == "SUCCESS"
                 and paid["amountVnd"] == q["totalVnd"]
-                and paid["attempts"] == 2,
+                and paid["attempts"] == 3,
             )
+            check("Nhật ký cùng chuyến giữ thứ tự, kết quả, thời điểm và biên nhận",
+                  [h["outcome"] for h in paid["history"]] == ["FAILED", "FAILED", "SUCCESS"]
+                  and [h["number"] for h in paid["history"]] == [1, 2, 3]
+                  and all(h["recordedAt"] for h in paid["history"])
+                  and paid["rideId"] == rid and paid["receiptCode"].startswith("DEMO-"))
             with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
                 duplicates = list(
                     pool.map(
@@ -422,7 +534,8 @@ def main():
                 )
             check(
                 "Bốn lần bấm lại thanh toán không tạo giao dịch thành công mới",
-                all(x["id"] == paid["id"] and x["attempts"] == 2 for x in duplicates),
+                all(x["id"] == paid["id"] and x["attempts"] == 3
+                    and x["history"] == paid["history"] for x in duplicates),
             )
             request(
                 "payment", "/api/payments/ride/" + rid, other["token"], expected=403
@@ -480,9 +593,39 @@ def main():
                 "payment", "/api/payments/ride/" + rid, customer["token"]
             )
             check(
-                "Khởi động lại cả hệ thống vẫn giữ chuyến và thanh toán",
-                persisted["id"] == paid["id"] and persisted["status"] == "SUCCESS",
+                "Khởi động lại cả bốn backend vẫn giữ chuyến và thanh toán",
+                persisted["id"] == paid["id"] and persisted["status"] == "SUCCESS"
+                and persisted["history"] == paid["history"] and persisted["receiptCode"] == paid["receiptCode"],
             )
+            admin_restart = request("user", "/api/users/login", method="POST", body=admin_credentials)
+            latest = request("ride", ride_list + "?status=COMPLETED", admin_token)
+            booked_row = next(r for r in latest if r["id"] == rid)
+            check("Admin đọc chuyến hoàn thành với số km và giá đã chốt",
+                  all(r["status"] == "COMPLETED" for r in latest) and booked_row["fareVnd"] == ride["fareVnd"]
+                  and booked_row["distanceKm"] == ride["distanceKm"] and "requestKey" not in booked_row)
+            attempts = request("payment", attempt_list, admin_token)
+            own_attempts = [r for r in attempts if r["rideId"] == rid]
+            check("Admin đọc các lần thử theo thời gian, kèm tổng trạng thái, tiền và biên nhận",
+                  [r["number"] for r in own_attempts] == [3, 2, 1]
+                  and [r["outcome"] for r in own_attempts] == ["SUCCESS", "FAILED", "FAILED"]
+                  and all(r["amountVnd"] == paid["amountVnd"] and r["paymentStatus"] == "SUCCESS"
+                          and r["receiptCode"] == paid["receiptCode"] and r["recordedAt"] and "requestKey" not in r
+                          for r in own_attempts))
+            for service, path in [("ride", ride_list), ("payment", attempt_list)]:
+                assert len(request(service, path + "?limit=1", admin_token)) == 1
+                assert len(request(service, path + "?limit=999", admin_token)) <= 200
+                request(service, path + "?limit=0", admin_token, expected=400)
+            request("ride", ride_list + "?status=UNKNOWN", admin_token, expected=400)
+            request("driver", profiles + "?status=UNKNOWN", admin_token, expected=400)
+            check("Danh sách admin giới hạn số dòng và từ chối bộ lọc sai")
+            request("ride", f"/api/rides/{rid}/cancel", admin_token, "POST", {}, expected=403)
+            request("payment", "/api/payments", admin_token, "POST",
+                    {"rideId": rid, "outcome":"SUCCESS"}, uuid.uuid4().hex, expected=403)
+            check("Admin không thể hủy chuyến hoặc thanh toán thay khách")
+            final_log = [x for x in request("driver", audit_path, admin_token) if x["targetDriverId"] == driver_id]
+            check("Restart giữ tài khoản admin, quyết định duyệt và sáu dòng nhật ký",
+                  admin_restart["user"]["id"] == admin["user"]["id"] and len(final_log) == 6
+                  and request("driver", "/api/drivers/me", d["token"])["approvalStatus"] == "APPROVED")
             args.output.parent.mkdir(parents=True, exist_ok=True)
             args.output.write_text(
                 json.dumps(
@@ -490,9 +633,9 @@ def main():
                         "passed": len(checks),
                         "failed": 0,
                         "checks": checks,
-                        "environment": "4 Spring Boot JVM processes; 4 separate persistent H2 databases; HTTP calls; test data isolated",
+                        "environment": ("Docker Compose: four backend containers and four databases in an isolated MySQL instance"
+                                        if args.docker else "4 Spring Boot JVM processes; 4 separate H2 file databases; isolated HTTP tests"),
                         "not_run": [
-                            "Docker Compose / MySQL runtime",
                             "Actual cloud deployment",
                             "Real payment gateway",
                             "Physical GPS device",
@@ -516,7 +659,10 @@ def main():
                     )
             raise
         finally:
-            backend.stop()
+            if args.docker:
+                backend.close()
+            else:
+                backend.stop()
 
 
 if __name__ == "__main__":

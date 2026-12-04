@@ -23,15 +23,21 @@ public class UserService {
 
   public record UserView(String id, String username, String name, String role) {}
 
-  public record Session(String token, UserView user, Instant expiresAt) {}
+  public record Session(String token, UserView user, Instant expiresAt) {
+    @Override public String toString() { return "Session"; }
+  }
 
   public UserView view(Account a) {
     return new UserView(a.id, a.username, a.name, a.role);
   }
 
-  public Session register(String username, String name, String password, String role) {
+  public UserView register(String username, String name, String password, String role) {
     if (!Set.of("RIDER", "DRIVER").contains(role))
       throw ApiException.bad("Vai trò phải là RIDER hoặc DRIVER.");
+    return view(createAccount(username, name, password, role));
+  }
+
+  private Account createAccount(String username, String name, String password, String role) {
     var a = new Account();
     a.id = UUID.randomUUID().toString();
     a.username = username.toLowerCase(Locale.ROOT);
@@ -44,7 +50,28 @@ public class UserService {
     } catch (DataIntegrityViolationException e) {
       throw ApiException.conflict("Tên đăng nhập đã được sử dụng.");
     }
-    return session(a);
+    return a;
+  }
+
+  public void initializeAdmin(String username, String password, String name) {
+    if (username.isBlank() && password.isEmpty()) return;
+    if (!username.matches("[A-Za-z0-9_]{3,30}") || password.isBlank() || password.length() < 8
+        || password.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72 || name.strip().length() > 100)
+      throw new IllegalStateException("Kiểm tra cấu hình ADMIN_USERNAME (3–30 ký tự), ADMIN_PASSWORD "
+          + "(ít nhất 8 ký tự, tối đa 72 byte) và ADMIN_NAME (tối đa 100 ký tự).");
+    String login = username.toLowerCase(Locale.ROOT);
+    var account = accounts.findByUsername(login);
+    if (account.isEmpty()) {
+      try {
+        createAccount(login, name.isBlank() ? "Quản trị viên" : name, password, "ADMIN");
+        return;
+      } catch (ApiException e) {
+        if (e.status != 409) throw e;
+        account = accounts.findByUsername(login);
+      }
+    }
+    if (account.isEmpty() || !"ADMIN".equals(account.get().role))
+      throw new IllegalStateException("ADMIN_USERNAME trùng tài khoản đã có. Hãy chọn tên quản trị khác.");
   }
 
   public Session login(String username, String password) {

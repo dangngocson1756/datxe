@@ -3,11 +3,13 @@ package vn.nhom8.ridecloud.user;
 import java.time.Instant;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.core.annotation.Order;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
 /** Tài khoản giả để demo lớp học. Tắt DEMO_MODE để không tự tạo dữ liệu mẫu. */
 @Component
+@Order(0)
 @ConditionalOnProperty(name = "app.demo-mode", havingValue = "true")
 public class DemoAccounts implements CommandLineRunner {
   private final AccountRepository accounts;

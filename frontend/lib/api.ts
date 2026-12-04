@@ -2,10 +2,11 @@ export type User = {
   id: string;
   username: string;
   name: string;
-  role: "RIDER" | "DRIVER";
+  role: "RIDER" | "DRIVER" | "ADMIN";
 };
 export type Session = { token: string; user: User; expiresAt: string };
 export type Place = { label: string; lat: number; lng: number };
+export type Approval = "PENDING" | "APPROVED" | "REJECTED";
 export type Driver = {
   id: string;
   name: string;
@@ -18,6 +19,9 @@ export type Driver = {
   locationUpdatedAt: string;
   distanceKm?: number;
   currentRideId?: string;
+  approvalStatus?: Approval;
+  rejectReason?: string | null;
+  reviewedAt?: string | null;
 };
 export type Ride = {
   id: string;
@@ -34,6 +38,11 @@ export type Ride = {
   dropoffLat: number;
   dropoffLng: number;
   distanceKm: number;
+  viaLat: number | null;
+  viaLng: number | null;
+  baseFareVnd?: number | null;
+  baseDistanceKm?: number | null;
+  ratePerKm: number | null;
   durationMinutes: number;
   fareVnd: number;
   status: string;
@@ -43,9 +52,11 @@ export type Ride = {
 export type Quote = {
   distanceKm: number;
   durationMinutes: number;
-  baseFare: number;
-  distanceFare: number;
-  timeFare: number;
+  viaLat: number;
+  viaLng: number;
+  baseFareVnd: number;
+  baseDistanceKm: number;
+  ratePerKm: number;
   totalVnd: number;
   distanceMethod: string;
 };
@@ -55,6 +66,8 @@ export type Payment = {
   amountVnd: number;
   status: string;
   attempts: number;
+  updatedAt: string | null;
+  history: { number: number; recordedAt: string; outcome: "FAILED" | "SUCCESS" }[];
   receiptCode: string | null;
   mode: string;
 };
@@ -76,8 +89,8 @@ export const activeStates = [
 ];
 export function selectRide(rides: Ride[], selectedId: string | null, newBooking: boolean) {
   const active = rides.find((ride) => activeStates.includes(ride.status));
-  if (active || newBooking) return active;
-  return rides.find((ride) => ride.id === selectedId) || rides[0];
+  const selected = rides.find((ride) => ride.id === selectedId);
+  return selected || active || (newBooking ? undefined : rides[0]);
 }
 
 export const labels: Record<string, string> = {
@@ -93,6 +106,9 @@ export const labels: Record<string, string> = {
   AVAILABLE: "Sẵn sàng",
   BUSY: "Đang có chuyến",
   OFFLINE: "Ngoại tuyến",
+  PENDING: "Chờ duyệt",
+  APPROVED: "Đã duyệt",
+  REJECTED: "Đã từ chối",
 };
 export const money = (n: number) =>
   new Intl.NumberFormat("vi-VN", {

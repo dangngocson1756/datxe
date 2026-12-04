@@ -62,6 +62,7 @@ class Backend:
         self.env.update(secrets_for(self.data))
         self.env.update(
             DEMO_MODE="true",
+            USER_URL=f"http://127.0.0.1:{8081+offset}",
             DRIVER_URL=f"http://127.0.0.1:{8082+offset}",
             RIDE_URL=f"http://127.0.0.1:{8083+offset}",
         )
@@ -77,11 +78,14 @@ class Backend:
                 f"Cổng {8081+self.offset+i} đang được dùng. Hãy tắt phiên chạy cũ."
             )
         env = self.env.copy()
+        if name != "user":
+            for key in ("ADMIN_USERNAME", "ADMIN_PASSWORD", "ADMIN_NAME"):
+                env.pop(key, None)
         env.update(
             PORT=str(8081 + self.offset + i),
             DB_URL="jdbc:h2:file:"
             + str(self.data / name).replace("\\", "/")
-            + ";MODE=MySQL;DB_CLOSE_ON_EXIT=FALSE",
+            + ";MODE=MySQL;DB_CLOSE_ON_EXIT=FALSE;WRITE_DELAY=0",
             DB_USER="sa",
             DB_PASSWORD="",
         )
@@ -157,6 +161,8 @@ def main():
             if not (ROOT / "frontend/node_modules").exists():
                 call([npm, "ci", "--no-audit", "--no-fund"], ROOT / "frontend")
             env = os.environ.copy()
+            for key in ("ADMIN_USERNAME", "ADMIN_PASSWORD", "ADMIN_NAME"):
+                env.pop(key, None)
             for i, name in enumerate(SERVICES, 8081):
                 env[name.upper() + "_URL"] = f"http://127.0.0.1:{i+args.port_offset}"
             env["NEXT_TELEMETRY_DISABLED"] = "1"

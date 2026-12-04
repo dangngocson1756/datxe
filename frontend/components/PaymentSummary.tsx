@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { CheckCircle2, CreditCard, LoaderCircle, X } from "lucide-react";
-import { api, money, type Payment, type Ride, type Session } from "@/lib/api";
+import { api, money, when, type Payment, type Ride, type Session } from "@/lib/api";
 import { poll } from "@/lib/poll";
 
 type PaymentState =
@@ -106,11 +106,27 @@ export default function PaymentSummary({ ride, session, busy, refreshCount, chil
       {payment?.status === "SUCCESS" && (
         <>
           <div className="paid" role="status"><CheckCircle2 size={20} /> Đã thanh toán thử nghiệm</div>
-          <p>Mã biên nhận: <b>{payment.receiptCode}</b></p>
+          <p>Mã biên nhận: <b className="receipt-code">{payment.receiptCode}</b></p>
         </>
       )}
       {payment?.status === "UNPAID" && <p>Chuyến đã hoàn thành, đang chờ thanh toán.</p>}
       {payment?.status === "FAILED" && <p role="status">Giao dịch thử trước chưa thành công.</p>}
+      {payment && payment.attempts > 0 && (
+        <section className="payment-history" aria-label="Lịch sử thanh toán">
+          <h4>Lịch sử thanh toán</h4>
+          <p>Số tiền của chuyến <strong>{money(payment.amountVnd)}</strong></p>
+          {payment.history.length < payment.attempts &&
+            <p>Giao dịch của phiên bản cũ có tổng cộng {payment.attempts} lần thử.
+              {payment.updatedAt && <> Cập nhật gần nhất lúc {when(payment.updatedAt)}.</>}
+              {" "}Một số lần thử cũ chưa có chi tiết riêng.</p>}
+          {payment.history.length > 0 && <ol>
+            {payment.history.map(a => <li key={a.number}>
+              <span>Lần {a.number} · {a.outcome === "SUCCESS" ? "Thành công" : "Thất bại"}</span>
+              <time dateTime={a.recordedAt}>{when(a.recordedAt)}</time>
+            </li>)}
+          </ol>}
+        </section>
+      )}
       {canPay && (
         <button className="primary wide" disabled={busy || submitting} onClick={() => setDialog(true)}>
           <CreditCard size={17} /> Thanh toán thử nghiệm

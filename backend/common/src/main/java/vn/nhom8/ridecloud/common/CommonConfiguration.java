@@ -79,6 +79,8 @@ public class CommonConfiguration {
                 .permitAll()
                 .requestMatchers("/internal/**")
                 .hasRole("SERVICE")
+                .requestMatchers("/api/drivers/admin/**", "/api/rides/admin/**", "/api/payments/admin/**")
+                .hasRole("ADMIN")
                 .anyRequest()
                 .authenticated());
     http.oauth2ResourceServer(

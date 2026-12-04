@@ -31,9 +31,9 @@ Một lớp `RideService.java` không tự làm cả hệ thống thành microse
 | Dịch vụ | Dữ liệu sở hữu | Nghiệp vụ chính | File nên mở |
 |---|---|---|---|
 | User | `accounts` | Đăng ký, mã hóa mật khẩu, đăng nhập, cấp JWT | `UserService.java`, `CommonConfiguration.java` |
-| Driver | `drivers`, `reservations` | Vị trí, trạng thái tài xế, chọn/giữ/nhả xe | `DriverService.java` |
+| Driver | `drivers`, `reservations`, `admin_audit_log` | Hồ sơ xe, duyệt và thu hồi, vị trí, giữ/nhả tài xế | `DriverService.java`, `DriverAdminService.java` |
 | Ride | `rides` | Tính giá, đặt chuyến, chuyển trạng thái, bù trừ | `RideService.java`, `FareCalculator.java` |
-| Payment | `payments` | Kiểm tra chủ chuyến, lấy số tiền, lưu kết quả thử | `PaymentService.java` |
+| Payment | `payments`, `payment_attempts` | Lưu tiền theo chuyến, biên nhận và từng lần thử | `PaymentService.java` |
 
 `backend/common` là **thư viện được đóng vào các JAR**, không phải microservice thứ năm. Nó dùng chung mã xác thực, DTO và HTTP client; không tạo một database dùng chung.
 
@@ -43,17 +43,26 @@ Dữ liệu `riderId`/`driverId` trong Ride là ID tham chiếu qua dịch vụ.
 
 ```mermaid
 flowchart TD
-  B[Trình duyệt] --> G[Next.js và proxy API]
-  G --> U[User Service]
-  G --> R[Ride Service]
-  G --> D[Driver Service]
-  G --> P[Payment Service]
-  R -->|Giữ xe và theo dõi| D
-  P -->|Kiểm tra chuyến và giá| R
-  U --> UD[(User DB)]
-  D --> DD[(Driver DB)]
-  R --> RD[(Ride DB)]
-  P --> PD[(Payment DB)]
+  B["Trình duyệt (poll 3s–15s)"] --> C["Caddy HTTPS :80/:443 (compose.cloud.yml)"]
+  C -.-> G["Next.js BFF / Proxy (/api/*)"]
+  B -- "Local/HTTP :3000" --> G
+  G --> U["User Service :8081"]
+  G --> R["Ride Service :8083"]
+  G --> D["Driver Service :8082"]
+  G --> P["Payment Service :8084"]
+  R -->|"Giữ, nhả xe & theo dõi (/internal)"| D
+  P -->|"Kiểm tra chuyến & lấy cước (/internal)"| R
+  D -->|"Tra ngày đăng ký khi duyệt (/internal)"| U
+  subgraph DB["Docker: 1 MySQL 8.4 (4 schema & 4 user riêng) · Local: 4 file H2"]
+    UD[("ridecloud_user")]
+    DD[("ridecloud_driver")]
+    RD[("ridecloud_ride")]
+    PD[("ridecloud_payment")]
+  end
+  U --> UD
+  D --> DD
+  R --> RD
+  P --> PD
 ```
 
 Frontend đóng vai trò một cổng proxy nhẹ qua các route `/api/...`. Đây **không phải Spring Cloud Gateway**, chưa có discovery server hoặc cân bằng tải nhiều replica. `USER_URL`, `DRIVER_URL`, `RIDE_URL`, `PAYMENT_URL` cấu hình địa chỉ service. Trong Compose các tên service được phân giải trong mạng Docker.
@@ -62,13 +71,13 @@ Local dùng bốn file H2. Docker dùng bốn database logic, mỗi database có
 
 ## 5. Theo dõi một lần bấm Đặt chuyến
 
-1. Trình duyệt đã có JWT từ User Service. Khách chọn A và B; frontend gửi POST `/api/rides/quote`.
+1. Khách đăng ký rồi đăng nhập để nhận JWT từ User Service. Khách chọn A và B, frontend gửi POST `/api/rides/quote`.
 2. Next.js proxy chuyển request đến Ride Service. Spring Security xác minh JWT. Controller kiểm tra trường đầu vào.
 3. `FareCalculator.quote()` kiểm tra tọa độ, tính quãng đường và thời gian ước tính, trả bảng giá.
 4. Khi bấm đặt, frontend tạo `Idempotency-Key`, gửi POST `/api/rides` với tên và tọa độ hai điểm. Frontend **không gửi giá làm nguồn quyết định**.
 5. `RideService.book()` tính lại giá, lưu chuyến trạng thái `REQUESTED`, giữ `activeRider` để một khách không có hai chuyến đang chạy.
 6. Ride gọi API nội bộ `POST /internal/drivers/reserve`, kèm ID chuyến, tọa độ điểm đón và khóa nội bộ.
-7. Driver tìm tài xế sẵn sàng trong 10 km, sắp theo khoảng cách. Trong transaction, khóa bản ghi, kiểm tra lại trạng thái rồi đặt tài xế `BUSY` và lưu `currentRideId`.
+7. Driver tìm tài xế đã duyệt, đang sẵn sàng trong 10 km. Sau khi khóa bản ghi, Driver kiểm tra lại quyền nhận chuyến, vị trí và tình trạng rảnh rồi mới ghi `BUSY` và `currentRideId`.
 8. Ride nhận thông tin xe, lưu vào chuyến và đổi trạng thái `ASSIGNED`. Response trở về khách.
 9. Giao diện tài xế kiểm tra chuyến theo chu kỳ 3 giây nên thấy yêu cầu và có thể nhận chuyến.
 
@@ -87,6 +96,20 @@ sequenceDiagram
 ```
 
 Nếu không có xe, Driver trả lỗi 409; Ride đánh dấu `FAILED`, giải phóng `activeRider` và thực hiện thao tác nhả xe để xử lý cả trường hợp request giữ xe bị đến muộn.
+
+Luồng thanh toán sau khi hoàn thành chuyến:
+
+```mermaid
+sequenceDiagram
+  participant Web as Web khách
+  participant Pay as Payment Service
+  participant Ride as Ride Service
+  Web->>Pay: POST /api/payments (JWT + Idempotency-Key)
+  Pay->>Ride: GET /internal/rides/{id} (X-Internal-Key)
+  Ride-->>Pay: Chủ chuyến, COMPLETED, fareVnd
+  Pay->>Pay: Khóa bản ghi, kiểm tra khóa trùng, ghi payments & payment_attempts
+  Pay-->>Web: Kết quả lần thử và mã biên nhận (nếu SUCCESS)
+```
 
 ## 6. Trạng thái chuyến
 
@@ -111,23 +134,23 @@ File `backend/common/.../Geo.java` tính khoảng cách Haversine giữa hai c�
 
 Trong `FareCalculator.java`:
 
-- Khoảng cách tính cước = Haversine × **1,25**, làm tròn 2 chữ số thập phân. Hệ số 1,25 là giả định của demo, không phải dữ liệu đo thực tế.
-- Thời gian ước tính = làm tròn lên `(km / 25) × 60` phút; giả định tốc độ 25 km/h.
-- Phí = 12.000 đ mở cửa + 8.000 đ/km + 500 đ/phút.
-- Tổng làm tròn đến 1.000 đ gần nhất. Cước chốt tại lúc đặt, không tính lại theo số giây thao tác demo.
+- Ride tạo điểm rẽ cho lộ trình mô phỏng, cộng độ dài Haversine của hai đoạn rồi làm tròn đến 0,01 km. Bản đồ và xe mô phỏng dùng cùng điểm rẽ.
+- Biểu giá mở cửa kiểu gọi xe công nghệ (cấu hình qua `FARE_BASE_VND`, `FARE_BASE_KM`, `FARE_RATE_PER_KM`):
+  - **2 km đầu** (giá mở cửa / cước tối thiểu): **15.000 đ** (chuyến dài ≤ 2 km vẫn tính 15.000 đ).
+  - **Phần quãng đường vượt 2 km**: cộng thêm **8.000 đ/km**.
+  - Ride lưu `distanceKm`, `baseFareVnd`, `baseDistanceKm`, `ratePerKm` và tổng `fareVnd` ngay lúc đặt.
+- Thời gian ước tính theo vận tốc 25 km/h, chỉ hiển thị để tham khảo.
 
-Ví dụ **giả sử quãng đường tính cước là 2 km**: thời gian = 5 phút; phí trước làm tròn = 12.000 + 16.000 + 2.500 = 30.500 đ; tổng = **31.000 đ**. Đây là ví dụ công thức, không khẳng định một tuyến thực tế dài 2 km.
+Ví dụ:
+- Chuyến ngắn 0,92 km (Chợ Bến Thành → Nhà thờ Đức Bà): cước **15.000 đ**.
+- Chuyến 2,20 km: `15.000 + (2,20 − 2,00) × 8.000` = **16.600 đ**.
+- Tuyến PTIT · Man Thiện → Landmark 81 dài 12,96 km: `15.000 + 10,96 × 8.000` = **102.680 đ**.
 
 Tọa độ phải hợp lệ. Khoảng cách Haversine dưới 50 m hoặc trên 200 km bị từ chối để giữ phạm vi demo.
 
 ## 8. Định vị tài xế là thật hay giả?
 
-Có hai nguồn và đều lưu trường `locationSource`:
-
-- **GPS:** người dùng bấm cập nhật GPS, trình duyệt xin quyền rồi trả tọa độ; ứng dụng gửi tọa độ này tới Driver Service. Trình duyệt có thể suy vị trí từ nhiều nguồn, không nhất thiết cảm biến GPS vật lý. Đây là cập nhật **một lần mỗi lần bấm**, chưa theo dõi nền liên tục.
-- **DEMO:** tài xế mẫu khởi tạo quanh Bến Thành. Nút chạy lộ trình giả lập nội suy 20 bước, mỗi khoảng 700 ms gửi một tọa độ đến server. Vị trí giả lập được ghi rõ trong giao diện.
-
-Khách gọi tracking qua Ride Service khoảng 3 giây/lần; Ride đọc vị trí hiện tại từ Driver Service. Cách này gọi là **polling**, không phải WebSocket đẩy tức thời. Driver còn sẵn sàng chỉ được tìm nếu GPS mới trong 10 phút; vị trí DEMO được giữ để tiện trình diễn.
+Ở bản local, tài xế chọn địa điểm có sẵn trong hồ sơ xe. Nút **Chạy lộ trình giả lập** gửi dần các tọa độ với nguồn `DEMO` tới Driver Service. Khách đọc lại tọa độ và thời điểm cập nhật khoảng 3 giây một lần trong lúc chuyến đang hoạt động. Khi kết thúc chuyến, API dừng cho xem vị trí hiện tại. Dữ liệu phiên bản trước có thể mang nguồn `GPS`.
 
 Không có reverse geocoding/tìm kiếm địa chỉ tự do. Có các điểm mẫu và chọn trực tiếp trên bản đồ. OpenStreetMap cung cấp nền bản đồ, Leaflet vẽ các marker. Đường đứt A–B không phải tuyến đường do API chỉ đường trả về.
 
@@ -135,7 +158,7 @@ Không có reverse geocoding/tìm kiếm địa chỉ tự do. Có các điểm 
 
 Khách chỉ được thanh toán chuyến của mình đã `COMPLETED`. Payment Service hỏi Ride Service qua API nội bộ để kiểm tra điều kiện và lấy số tiền đã chốt. Kết quả thử có `SUCCESS` hoặc `FAILED`.
 
-Một `rideId` chỉ có một bản ghi payment. Khi thanh toán, service khóa bản ghi trong transaction. Nếu đã thành công thì trả lại giao dịch cũ, không tạo thêm một lần thành công. `Idempotency-Key` giúp gửi lại đúng một yêu cầu mà không tăng lần thử. Sau một lần thất bại, yêu cầu mới có khóa mới được phép thử lại. Receipt bắt đầu bằng `DEMO-`.
+Một `rideId` có một bản ghi tổng trong `payments`. Trong cùng transaction, Payment khóa bản ghi, cập nhật kết quả và thêm một dòng vào `payment_attempts` với số thứ tự, kết quả, thời điểm và khóa yêu cầu. Khi gửi lại yêu cầu, Payment trả trạng thái hiện tại. Khách có thể thử lại bằng khóa mới sau thất bại. Khi thành công, mọi lần bấm tiếp theo đều nhận cùng biên nhận `DEMO-`.
 
 **Không có kết nối ngân hàng, webhook nhà cung cấp, hoàn tiền thật hoặc xử lý thẻ.** Khi `DEMO_MODE=false`, API tạo thanh toán trả 503 vì chưa cấu hình nhà cung cấp thật. Tắt cờ này không biến ứng dụng thành sản phẩm thanh toán thật.
 
@@ -145,6 +168,23 @@ Database transaction chỉ đảm bảo trong **một service**. Không thể gi
 
 Khi khách hủy hoặc tài xế hoàn thành, Ride cập nhật trạng thái chuyến và đặt `releasePending=true` trước. Sau đó gọi Driver để nhả xe. Nếu Driver đang ngừng, chuyến vẫn kết thúc; cờ còn lại trong DB. Tác vụ `reconcile()` chạy sau mỗi khoảng 10 giây để thử lại. Khi Driver phục hồi và nhả xe thành công, Ride xóa cờ.
 
+```mermaid
+sequenceDiagram
+  participant DriverUI as Web tài xế
+  participant Ride as Ride Service
+  participant Driver as Driver Service (đang tắt)
+  DriverUI->>Ride: POST /api/rides/{id}/complete
+  Ride->>Ride: Lưu COMPLETED & releasePending=true
+  Ride-xDriver: POST /internal/drivers/release/{id} (lỗi 503)
+  Ride-->>DriverUI: 200 OK (chuyến đã hoàn thành, chờ đồng bộ)
+  Note over Ride,Driver: Driver Service khởi động lại
+  loop Mỗi 10 giây (@Scheduled reconcile)
+    Ride->>Driver: POST /internal/drivers/release/{id}
+    Driver-->>Ride: 200 OK (trả tài xế về AVAILABLE hoặc OFFLINE)
+    Ride->>Ride: Đặt releasePending=false
+  end
+```
+
 Đây là **bù trừ và đồng bộ lại đơn giản**, chưa phải nền tảng Saga đầy đủ. Chưa có broker, outbox hay cơ chế xử lý mọi chuỗi sự cố trong hệ thống thực tế. Giao diện có thông báo khi đang chờ đồng bộ tài xế.
 
 `Reservation` ở Driver giữ dấu chuyến đã được nhả. Nếu một yêu cầu giữ xe đến muộn sau khi đã hủy, Driver từ chối, tránh hồi sinh chuyến cũ. Chuyến kẹt `REQUESTED` trên 60 giây được tác vụ định kỳ đánh dấu thất bại và nhả xe.
@@ -153,13 +193,24 @@ Khi khách hủy hoặc tài xế hoàn thành, Ride cập nhật trạng thái 
 
 - Mật khẩu được băm BCrypt, không lưu plaintext.
 - User cấp JWT HMAC-SHA256, thời hạn 2 giờ. Bốn service kiểm tra chữ ký, issuer và thời hạn.
-- Vai trò `RIDER`/`DRIVER`; không có quyền ADMIN cho người tự đăng ký.
+- Khách và tài xế tự đăng ký. User Service tạo admin khi có `ADMIN_USERNAME` và `ADMIN_PASSWORD`. Biến `ADMIN_NAME` đặt tên hiển thị. Khởi động lại giữ tài khoản và mật khẩu đã băm.
 - JWT gửi trong `Authorization: Bearer ...`; mỗi API quan trọng còn kiểm tra ID chủ chuyến/tài xế.
 - API nội bộ cần `X-Internal-Key`. Next.js không chuyển đường `/internal/...` từ người dùng.
 - Logout chỉ xóa phiên phía trình duyệt; token đã bị sao chép vẫn còn giá trị đến hết hạn. Chưa có blacklist hay refresh token.
 - Cả bốn service dùng chung khóa HMAC trong bản học tập, nên ranh giới tin cậy còn rộng. Bản nâng cấp có thể dùng chữ ký bất đối xứng và quản lý khóa tốt hơn.
 
-Đừng nói “đã bảo mật tuyệt đối”. Đây là cơ chế xác thực và phân quyền cơ bản đã được kiểm thử; chưa có kiểm thử xâm nhập, rate limiting, quy trình xác minh tài xế thật hoặc giám sát production.
+| Vai trò | Thao tác chính |
+|---|---|
+| RIDER | Đặt, hủy và thanh toán chuyến của mình. |
+| DRIVER | Khai xe, vị trí và phục vụ chuyến đã gán. Bật sẵn sàng cần APPROVED. |
+| ADMIN | Duyệt hoặc từ chối hồ sơ, xem chuyến, lần thanh toán và nhật ký. |
+| SERVICE | Dùng khóa nội bộ để trao đổi dữ liệu cần cho ghép xe, tính tiền hoặc tra ngày đăng ký tài xế. |
+
+Ba cửa sổ demo dùng ba phiên riêng. Tài xế lưu hồ sơ PENDING, admin xác nhận duyệt, tài xế bật sẵn sàng rồi khách mới đặt. Cuối chuyến admin đối chiếu cước đã lưu, hai lần thử thanh toán và quyết định duyệt. Driver Service khóa cùng hàng tài xế khi duyệt hoặc giữ xe. Một quyết định và dòng nhật ký của nó cùng commit hoặc cùng rollback. Thu hồi lúc đang chạy vẫn cho hoàn thành chuyến và đưa tài xế về OFFLINE khi nhả xe.
+
+Phiên bản quản trị đã qua 13 kiểm thử JUnit. Trên từng môi trường H2 và Docker/MySQL, 61 kiểm tra API và 39 kiểm tra trình duyệt đều qua. [Điều kiện thử và kết quả](KIEM_THU.md)
+
+Hồ sơ có trước khi nâng cấp tự thành APPROVED. Thời điểm duyệt cũ để trống vì hệ thống chưa từng ghi nhận quyết định của admin. Đây là duyệt hồ sơ trong bài demo. Danh tính, giấy phép và thông tin xe ngoài thực tế chưa được xác minh.
 
 ## 12. Phần điện toán đám mây ở đâu?
 

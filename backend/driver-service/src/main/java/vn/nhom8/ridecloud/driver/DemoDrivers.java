@@ -46,7 +46,7 @@ public class DemoDrivers implements CommandLineRunner {
     d.name = name;
     d.vehicle = vehicle;
     d.plate = plate;
-    d.status = "AVAILABLE";
+    d.status = "OFFLINE";
     d.lat = lat;
     d.lng = lng;
     d.locationSource = "DEMO";

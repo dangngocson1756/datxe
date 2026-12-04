@@ -55,6 +55,7 @@ unzip RideCloud_Nhom8.zip
 cd RideCloud_Nhom8
 python3 scripts/setup_env.py
 chmod 600 .env
+# Bổ sung ADMIN_USERNAME và ADMIN_PASSWORD riêng của môi trường vào .env.
 sudo docker compose config --quiet
 sudo docker compose --parallel 1 build
 sudo docker compose up -d --wait --wait-timeout 600
@@ -74,9 +75,9 @@ ssh -i PATH_TO_SSH_KEY -L 3000:127.0.0.1:3000 USER@VM_IP
 
 Mở `http://localhost:3000` trên máy cá nhân. URL này chuyển request qua tunnel tới app **thực chạy trên VM**, không phải app local. Tắt app local trước để không trùng cổng 3000. Nếu SSH theo phương thức khác (ví dụ gcloud), dùng tùy chọn port forwarding tương ứng.
 
-Cách này giúp demo riêng mà không công khai tài khoản mẫu. Nó cần kết nối SSH hoạt động và không tạo một URL cho mọi người truy cập.
+Cách này giúp demo riêng qua kết nối SSH. Để duyệt hồ sơ tài xế mới, đặt biến admin trước khi chạy User Service.
 
-Thực hiện luồng khách → tài xế → hoàn thành → trả tiền thử. Sau đó restart các container và xem lịch sử còn lưu. Chụp `docker compose ps` và log trong SSH làm bằng chứng.
+Mở ba phiên khách, tài xế và admin. Duyệt hồ sơ rồi chạy chuyến hoàn chỉnh, thử thanh toán và đối chiếu lịch sử sau khi restart. Cấu hình `compose.cloud.yml` yêu cầu `DOMAIN`, `ADMIN_USERNAME` và `ADMIN_PASSWORD`.
 
 ## 4. Khi cần URL HTTPS cho thầy truy cập
 
@@ -93,7 +94,7 @@ sudo docker compose -f compose.yaml -f compose.cloud.yml up -d --build
 sudo docker compose -f compose.yaml -f compose.cloud.yml logs --tail=100 caddy
 ```
 
-Caddy lấy chứng chỉ và reverse proxy tới frontend theo `docker/Caddyfile`. Việc cấp chứng chỉ cần DNS và kết nối đúng; kiểm tra log nếu chưa thành công. Mở `https://DOMAIN_THAT` rồi chạy lại luồng demo. GPS trên địa chỉ cloud cần secure context và quyền trình duyệt; HTTP trên IP thường không đủ. Xem [Geolocation API](https://developer.mozilla.org/en-US/docs/Web/API/Geolocation_API) và [Automatic HTTPS của Caddy](https://caddyserver.com/docs/automatic-https).
+Caddy lấy chứng chỉ và chuyển tiếp yêu cầu tới frontend theo `docker/Caddyfile`. Việc cấp chứng chỉ cần DNS và kết nối đúng. Mở `https://DOMAIN_THAT` rồi chạy lại luồng demo. Vị trí mẫu của tài xế hoạt động không cần quyền định vị thiết bị. [Automatic HTTPS của Caddy](https://caddyserver.com/docs/automatic-https)
 
 Bản này có tài khoản demo công khai và tự đăng ký tài xế; chưa phù hợp để cung cấp dịch vụ thật cho người lạ. Chỉ công khai bản demo khi nhóm chủ động chọn phạm vi truy cập. Có thể giữ SSH tunnel nếu chỉ cần trình diễn trong lớp.
 

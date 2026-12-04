@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight, CarFront, Cloud, LoaderCircle, Navigation, ShieldCheck, Users,
 } from "lucide-react";
-import { api, type Session } from "@/lib/api";
+import { api, type Session, type User } from "@/lib/api";
 import Brand from "./Brand";
 
 type LoginScreenProps = {
@@ -14,31 +14,46 @@ export default function LoginScreen({ onLogin, initialError }: LoginScreenProps)
   const [busy, setBusy] = useState(false);
   const request = useRef<AbortController | null>(null);
   const [error, setError] = useState(initialError);
-  const [loginMode, setLoginMode] = useState<"login" | "register">("login"),
+  const [mode, setMode] = useState<"login" | "RIDER" | "DRIVER">("login"),
     [username, setUsername] = useState(""),
     [password, setPassword] = useState(""),
     [name, setName] = useState(""),
-    [role, setRole] = useState<"RIDER" | "DRIVER">("RIDER");
+    [notice, setNotice] = useState("");
+  const registering = mode !== "login";
 
   useEffect(() => () => request.current?.abort(), []);
 
-  async function submit(demoUser?: string) {
+  function switchMode(next: typeof mode) {
+    setMode(next);
+    setPassword("");
+    setNotice("");
+    setError("");
+  }
+
+  async function submit() {
     if (request.current) return;
     const controller = new AbortController();
     request.current = controller;
-    const mode = demoUser ? "login" : loginMode;
-    const credentials = demoUser
-      ? { username: demoUser, password: "Demo@12345" }
-      : { username, password };
+    const credentials = { username: username.trim(), password };
     setBusy(true);
     setError("");
     try {
-      const session = await api<Session>("users/" + mode, undefined, {
-        method: "POST",
-        body: mode === "register" ? { ...credentials, name, role } : credentials,
-        signal: controller.signal,
-      });
-      if (!controller.signal.aborted) onLogin(session);
+      if (registering) {
+        const user = await api<User>("users/register", undefined, {
+          method: "POST", body: { ...credentials, name, role: mode }, signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        switchMode("login");
+        setUsername(user.username);
+        setNotice(mode === "DRIVER"
+          ? "Đã tạo tài khoản tài xế. Đăng nhập và khai xe để gửi hồ sơ chờ duyệt."
+          : "Đã tạo tài khoản khách hàng. Đăng nhập để đặt chuyến đầu tiên.");
+      } else {
+        const session = await api<Session>("users/login", undefined, {
+          method: "POST", body: credentials, signal: controller.signal,
+        });
+        if (!controller.signal.aborted) onLogin(session);
+      }
     } catch (e) {
       if (!controller.signal.aborted) setError((e as Error).message);
     } finally {
@@ -96,14 +111,13 @@ export default function LoginScreen({ onLogin, initialError }: LoginScreenProps)
             <span /> MÔI TRƯỜNG HỌC TẬP
           </span>
           <h2>
-            {loginMode === "login"
-              ? "Chào mừng trở lại"
-              : "Bắt đầu hành trình"}
+            {mode === "login" ? "Đăng nhập" : mode === "DRIVER" ? "Đăng ký tài xế" : "Đăng ký khách hàng"}
           </h2>
           <p className="subtle">
-            {loginMode === "login"
+            {mode === "login"
               ? "Đăng nhập để đặt xe hoặc nhận chuyến."
-              : "Tạo một tài khoản để trải nghiệm ứng dụng."}
+              : mode === "DRIVER" ? "Sau khi đăng nhập, bạn sẽ thêm xe và chọn vị trí nhận chuyến."
+                : "Tạo tài khoản để đặt xe và xem lại lịch sử chuyến của bạn."}
           </p>
           <form
             onSubmit={(e) => {
@@ -111,7 +125,7 @@ export default function LoginScreen({ onLogin, initialError }: LoginScreenProps)
               void submit();
             }}
           >
-            {loginMode === "register" && (
+            {registering && (
               <label>
                 Họ và tên
                 <input
@@ -130,6 +144,8 @@ export default function LoginScreen({ onLogin, initialError }: LoginScreenProps)
                 onChange={(e) => setUsername(e.target.value)}
                 required
                 maxLength={30}
+                pattern={registering ? "[A-Za-z0-9_]{3,30}" : undefined}
+                title={registering ? "3–30 ký tự gồm chữ cái không dấu, số hoặc dấu gạch dưới." : undefined}
                 autoComplete="username"
                 placeholder="Nhập tên đăng nhập"
               />
@@ -141,30 +157,17 @@ export default function LoginScreen({ onLogin, initialError }: LoginScreenProps)
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
-                minLength={loginMode === "register" ? 8 : 1}
+                minLength={registering ? 8 : 1}
                 maxLength={72}
                 autoComplete={
-                  loginMode === "register"
+                  registering
                     ? "new-password"
                     : "current-password"
                 }
-                placeholder="Nhập mật khẩu"
+                placeholder={registering ? "Ít nhất 8 ký tự" : "Nhập mật khẩu"}
               />
             </label>
-            {loginMode === "register" && (
-              <label>
-                Bạn sử dụng ứng dụng với vai trò
-                <select
-                  value={role}
-                  onChange={(e) =>
-                    setRole(e.target.value as "RIDER" | "DRIVER")
-                  }
-                >
-                  <option value="RIDER">Khách đặt xe</option>
-                  <option value="DRIVER">Tài xế</option>
-                </select>
-              </label>
-            )}
+            {notice && <p role="status" className="auth-notice">{notice}</p>}
             {error && (
               <div className="inline-error" role="alert">
                 {error}
@@ -176,51 +179,39 @@ export default function LoginScreen({ onLogin, initialError }: LoginScreenProps)
               ) : (
                 <ArrowRight size={18} />
               )}{" "}
-              {loginMode === "login" ? "Đăng nhập" : "Tạo tài khoản"}
+              {registering ? "Tạo tài khoản" : "Đăng nhập"}
             </button>
           </form>
-          <button
-            className="text-button wide"
-            disabled={busy}
-            onClick={() => {
-              setLoginMode(loginMode === "login" ? "register" : "login");
-              setError("");
-            }}
-          >
-            {loginMode === "login"
-              ? "Chưa có tài khoản? Đăng ký"
-              : "Đã có tài khoản? Đăng nhập"}
-          </button>
-          <div className="demo-login">
+          {registering ? (
+            <button className="text-button wide" disabled={busy} onClick={() => switchMode("login")}>
+              Đã có tài khoản? Đăng nhập
+            </button>
+          ) : <div className="demo-login">
             <div className="divider">
-              <span>TRẢI NGHIỆM NHANH</span>
+              <span>CHƯA CÓ TÀI KHOẢN?</span>
             </div>
             <div className="demo-buttons">
               <button
                 className="secondary"
                 disabled={busy}
-                onClick={() => void submit("khach")}
+                onClick={() => switchMode("RIDER")}
               >
-                <Users size={17} /> Khách demo
+                <Users size={17} /> Đăng ký khách hàng
               </button>
               <button
                 className="secondary"
                 disabled={busy}
-                onClick={() => void submit("taixe1")}
+                onClick={() => switchMode("DRIVER")}
               >
-                <CarFront size={17} /> Tài xế 1
+                <CarFront size={17} /> Đăng ký tài xế
               </button>
             </div>
-            <p>
-              Đăng nhập khác: <b>taixe2</b>, <b>taixe3</b> · mật khẩu{" "}
-              <b>Demo@12345</b>.
-            </p>
-          </div>
+          </div>}
           <div className="login-disclaimer">
             <ShieldCheck size={18} />
             <p>
-              Tài xế mẫu và thanh toán thử nghiệm phục vụ báo cáo. Không
-              chuyển tiền thật.
+              Vị trí và thanh toán trong bản local đều được mô phỏng.
+              Mỗi giao dịch được lưu trong lịch sử chuyến.
             </p>
           </div>
         </div>
