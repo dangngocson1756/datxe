@@ -1,6 +1,7 @@
 """Chạy frontend và 4 backend với database tạm rồi kiểm thử giao diện Playwright."""
 
 import os
+import secrets
 import subprocess
 import tempfile
 import time
@@ -14,12 +15,15 @@ def main():
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with tempfile.TemporaryDirectory(prefix="ridecloud-browser-") as folder:
         backend = Backend(Path(folder), offset=20000)
+        backend.env.update(ADMIN_USERNAME="admin_ui_test", ADMIN_PASSWORD=secrets.token_urlsafe(32))
         with (Path(folder) / "frontend.log").open("w") as log:
             try:
                 for name in SERVICES:
                     backend.start(name)
                 backend.wait()
                 env = os.environ.copy()
+                for key in ("ADMIN_USERNAME", "ADMIN_PASSWORD", "ADMIN_NAME", "TEST_ADMIN_USERNAME", "TEST_ADMIN_PASSWORD"):
+                    env.pop(key, None)
                 for index, name in enumerate(SERVICES, 28081):
                     env[name.upper() + "_URL"] = f"http://127.0.0.1:{index}"
                 frontend = subprocess.Popen(
@@ -50,6 +54,8 @@ def main():
                 else:
                     raise RuntimeError("Frontend chưa sẵn sàng sau 60 giây.")
                 env["TEST_URL"] = "http://127.0.0.1:3300"
+                env["TEST_ADMIN_USERNAME"] = backend.env["ADMIN_USERNAME"]
+                env["TEST_ADMIN_PASSWORD"] = backend.env["ADMIN_PASSWORD"]
                 subprocess.run(
                     ["node", str(ROOT / "tests/ui/check_ui.cjs")], env=env, check=True
                 )

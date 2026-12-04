@@ -23,9 +23,9 @@ const riderName = "khach_ui_" + suffix;
 const driverName = "taixe_ui_" + suffix;
 const testPassword = "UiDemo@12345";
 
-async function signIn(page, username) {
+async function signIn(page, username, password = testPassword) {
   await page.getByLabel("Tên đăng nhập", { exact: true }).fill(username);
-  await page.getByLabel("Mật khẩu", { exact: true }).fill(testPassword);
+  await page.getByLabel("Mật khẩu", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
 }
 
@@ -117,6 +117,8 @@ async function eventually(fn, message, timeout = 18000) {
 }
 
 (async () => {
+  if (!process.env.TEST_ADMIN_USERNAME || !process.env.TEST_ADMIN_PASSWORD)
+    throw new Error("Cần đặt TEST_ADMIN_USERNAME và TEST_ADMIN_PASSWORD cho tài khoản admin của môi trường thử.");
   fs.mkdirSync(output, { recursive: true });
   const proxyUrl =
     process.env.TEST_USE_PROXY === "1" &&
@@ -143,9 +145,11 @@ async function eventually(fn, message, timeout = 18000) {
     };
     const customerContext = await browser.newContext(contextOptions);
     const driverContext = await browser.newContext(contextOptions);
+    const adminContext = await browser.newContext(contextOptions);
     const customer = await customerContext.newPage();
     const driver = await driverContext.newPage();
-    for (const page of [customer, driver])
+    const admin = await adminContext.newPage();
+    for (const page of [customer, driver, admin])
       page.on("pageerror", (e) => errors.push(e.stack || e.message));
     await customer.goto(base);
     await visible(
@@ -156,6 +160,47 @@ async function eventually(fn, message, timeout = 18000) {
       fullPage: true,
     });
     pass("Trang đăng nhập có lối đăng ký riêng cho khách và tài xế");
+    await driver.goto(base);
+    await registerAndSignIn(driver, driverName, "DRIVER");
+    await driver.getByLabel("Tên xe", { exact: true }).fill("Xe kiểm thử");
+    await driver.getByLabel("Biển số", { exact: true }).fill("DEMO-" + suffix);
+    await driver.getByRole("button", { name: "Lưu hồ sơ xe" }).click();
+    await visible(driver.getByText("Hồ sơ đang chờ admin duyệt", { exact: true }));
+    const ready = driver.getByRole("button", { name: "Bật sẵn sàng nhận chuyến" });
+    assert.equal(await ready.isDisabled(), true);
+    const driverId = (await fixtureRequest(driver, "drivers/me")).id;
+    pass("Hồ sơ mới hiện PENDING, tài xế chưa thể bật sẵn sàng");
+    await admin.goto(base);
+    const pendingUrl = "**/api/drivers/admin/profiles?status=PENDING";
+    const heldList = await holdResponse(admin, pendingUrl, "GET");
+    await signIn(admin, process.env.TEST_ADMIN_USERNAME, process.env.TEST_ADMIN_PASSWORD);
+    await visible(admin.getByRole("heading", { name: "Quản trị RideCloud" }));
+    await visible(admin.getByText("Đang tải danh sách…", { exact: true }));
+    await heldList.waitForServer();
+    await heldList.release();
+    const card = admin.getByRole("article", { name: driverName, exact: true });
+    await visible(card.getByText("Chờ duyệt", { exact: true }));
+    assert.equal(await admin.getByRole("tab").count(), 4);
+    await admin.route(pendingUrl, route => route.fulfill({ status: 503, json: { message: "Chưa tải được danh sách hồ sơ." } }));
+    await admin.getByRole("button", { name: "Làm mới" }).click();
+    await visible(admin.getByRole("alert").filter({ hasText: "Chưa tải được danh sách" }));
+    await admin.unroute(pendingUrl);
+    await admin.getByRole("button", { name: "Thử lại" }).click();
+    await visible(card);
+    pass("Màn hình admin có bốn tab, trạng thái đang tải, lỗi kết nối và thử lại thành công");
+    await card.getByRole("button", { name: "Duyệt", exact: true }).click();
+    await card.getByRole("button", { name: "Quay lại" }).click();
+    assert.equal((await fixtureRequest(driver, "drivers/me")).approvalStatus, "PENDING");
+    await card.getByRole("button", { name: "Duyệt", exact: true }).click();
+    await card.getByRole("button", { name: "Xác nhận duyệt" }).click();
+    await visible(admin.getByText("Đã duyệt hồ sơ Tài xế kiểm thử.", { exact: true }));
+    await eventually(() => ready.isEnabled(), "Tài xế chưa nhận kết quả duyệt");
+    pass("Admin xác nhận duyệt đúng hồ sơ và cửa sổ tài xế tự mở nút sẵn sàng");
+    await driver.getByLabel("Vị trí đón khách mô phỏng").selectOption("6");
+    await eventually(async () => (await fixtureRequest(driver, "drivers/me")).lat === 10.8488, "Chưa lưu vị trí mô phỏng");
+    await driver.getByRole("button", { name: "Bật sẵn sàng nhận chuyến" }).click();
+    await visible(driver.getByRole("button", { name: "Tạm ngừng nhận chuyến" }));
+    pass("Tài xế tự đăng ký, đăng nhập, lưu hồ sơ xe, chọn vị trí mẫu và bật sẵn sàng");
     await registerAndSignIn(customer, riderName, "RIDER");
     await visible(
       customer.getByRole("heading", { name: "Hôm nay, bạn muốn đi đâu?" }),
@@ -194,16 +239,23 @@ async function eventually(fn, message, timeout = 18000) {
       "Không chọn được tọa độ trên bản đồ",
     );
     pass("Chọn điểm đến bằng cách bấm bản đồ");
-    await driver.goto(base);
-    await registerAndSignIn(driver, driverName, "DRIVER");
-    await driver.getByLabel("Tên xe", { exact: true }).fill("Xe kiểm thử");
-    await driver.getByLabel("Biển số", { exact: true }).fill("DEMO-" + suffix);
-    await driver.getByRole("button", { name: "Lưu hồ sơ xe" }).click();
-    await driver.getByLabel("Vị trí đón khách mô phỏng").selectOption("6");
-    await eventually(async () => (await fixtureRequest(driver, "drivers/me")).lat === 10.8488, "Chưa lưu vị trí mô phỏng");
-    await driver.getByRole("button", { name: "Bật sẵn sàng nhận chuyến" }).click();
-    await visible(driver.getByRole("button", { name: "Tạm ngừng nhận chuyến" }));
-    pass("Tài xế tự đăng ký, đăng nhập, lưu hồ sơ xe, chọn vị trí mẫu và bật sẵn sàng");
+    const protectedRoutes = [
+      ["drivers/admin/profiles", "GET"], ["drivers/admin/audit", "GET"],
+      ["rides/admin/recent", "GET"], ["payments/admin/attempts", "GET"],
+      ["drivers/admin/profiles/" + driverId + "/approve", "POST"],
+      ["drivers/admin/profiles/" + driverId + "/reject", "POST"],
+    ];
+    for (const page of [null, customer, driver]) {
+      const token = page && await page.evaluate(() => JSON.parse(sessionStorage.getItem("ridecloud-session")).token);
+      for (const [route, method] of protectedRoutes) {
+        const response = await admin.request.fetch(base + "/api/" + route, {
+          method, headers: token ? { Authorization: "Bearer " + token } : {},
+          data: method === "POST" ? { reason: "Kiểm tra quyền" } : undefined,
+        });
+        assert.equal(response.status(), token ? 403 : 401);
+      }
+    }
+    pass("Proxy bảo vệ đủ sáu API admin khi thiếu JWT và khi khách hoặc tài xế đăng nhập");
     await customer.getByLabel("Điểm đón", { exact: true }).selectOption("6");
     const quoteReply = customer.waitForResponse(r => r.url().endsWith("/api/rides/quote")
       && r.request().postDataJSON()?.dropoffLabel === "Landmark 81");
@@ -353,6 +405,29 @@ async function eventually(fn, message, timeout = 18000) {
     await visible(history.getByText("Lần 2 · Thành công", { exact: true }));
     assert.equal(await history.locator("time[datetime]").count(), 2);
     pass("Chi tiết giao dịch giữ cả hai lần thử cùng thời điểm và một biên nhận");
+    await admin.getByRole("tab", { name: "Chuyến đi", exact: true }).click();
+    await admin.getByLabel("Trạng thái chuyến").selectOption("REQUESTED");
+    await visible(admin.getByText("Chưa có chuyến phù hợp.", { exact: true }));
+    await admin.getByLabel("Trạng thái chuyến").selectOption("COMPLETED");
+    const adminRide = admin.getByRole("article", { name: rideId, exact: true });
+    await visible(adminRide.getByText(/PTIT · Man Thiện → Landmark 81/));
+    await visible(adminRide.getByText(/12,96 km.*103.680/));
+    assert.equal(await adminRide.getByRole("button").count(), 0);
+    pass("Admin lọc chuyến, thấy trạng thái trống và đúng quãng đường, cước đã chốt");
+    await admin.getByRole("tab", { name: "Thanh toán", exact: true }).click();
+    const attemptRows = admin.getByRole("article", { name: rideId, exact: true });
+    await visible(attemptRows.getByText("Lần 2 · Thành công", { exact: true }));
+    await visible(attemptRows.getByText("Lần 1 · Thất bại", { exact: true }));
+    assert.equal(await attemptRows.count(), 2);
+    assert.equal(await attemptRows.getByText("Biên nhận của chuyến · " + receipt, { exact: true }).count(), 2);
+    assert.equal(await attemptRows.getByRole("button").count(), 0);
+    pass("Admin xem hai lần thanh toán thất bại rồi thành công, cùng một biên nhận");
+    await admin.getByRole("tab", { name: "Nhật ký", exact: true }).click();
+    await visible(admin.getByRole("article", { name: driverId }).getByText("Duyệt hồ sơ", { exact: true }));
+    await admin.setViewportSize({ width: 390, height: 844 });
+    assert(await admin.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    await admin.screenshot({path: path.join(output, "08-admin-audit.png"), fullPage: true});
+    pass("Nhật ký quản trị hiển thị quyết định duyệt, vừa màn hình điện thoại 390 px");
     await customer.route(paymentUrl, (route) => route.abort("connectionrefused"));
     await customer.getByRole("button", { name: "Làm mới dữ liệu" }).click();
     await visible(paymentSummary(customer).getByText("Chưa lấy được trạng thái thanh toán"));
@@ -447,9 +522,26 @@ async function eventually(fn, message, timeout = 18000) {
       dropoffLabel: "Điểm đến thứ hai", dropoffLat: 10.7888, dropoffLng: 106.7002,
     });
     assert.equal(second.driverId, position.id);
-    for (const action of ["accept", "start", "complete"]) {
+    for (const action of ["accept", "start"]) {
       await fixtureRequest(driver, "rides/" + second.id + "/" + action, "POST", {});
     }
+    await admin.getByRole("tab", { name: "Tài xế chờ duyệt" }).click();
+    await admin.getByLabel("Trạng thái duyệt").selectOption("APPROVED");
+    await card.getByRole("button", { name: "Thu hồi" }).click();
+    const reject = card.getByRole("button", { name: "Xác nhận từ chối" });
+    assert.equal(await reject.isDisabled(), true);
+    const reason = "Đối chiếu biển số mẫu";
+    await card.getByLabel("Lý do từ chối").fill(reason);
+    await reject.click();
+    await visible(driver.getByText(new RegExp("Hồ sơ đã bị từ chối.*" + reason)));
+    assert.equal((await fixtureRequest(driver, "drivers/me")).currentRideId, second.id);
+    await fixtureRequest(driver, "rides/" + second.id + "/complete", "POST", {});
+    await visible(ready);
+    assert.equal(await ready.isDisabled(), true);
+    assert.equal((await fixtureRequest(driver, "drivers/me")).status, "OFFLINE");
+    await admin.getByRole("tab", { name: "Nhật ký" }).click();
+    await visible(admin.getByRole("article", { name: driverId }).getByText("Lý do · " + reason));
+    pass("Thu hồi cần lý do, tài xế vẫn hoàn tất chuyến rồi về OFFLINE, nhật ký giữ lý do");
     await customer.setViewportSize(contextOptions.viewport);
     await selectHistoryRide(customer, rideId);
     await visible(paymentSummary(customer).getByText(/DEMO-[A-F0-9]{8}/));
@@ -482,6 +574,15 @@ async function eventually(fn, message, timeout = 18000) {
     assert.equal(await customer.getByText(/DEMO-[A-F0-9]{8}/).count(), 0);
     assert.equal(await customer.locator("tbody tr").count(), 0);
     pass("Chuyển tài khoản trong lúc Payment đang trả lời; lịch sử tài khoản mới trống và riêng biệt");
+    const approvals = await Promise.all(Array.from({ length: 4 }, () =>
+      fixtureRequest(admin, "drivers/admin/profiles/" + driverId + "/approve", "POST")));
+    assert.equal(new Set(approvals.map(a => a.reviewedAt)).size, 1);
+    assert(approvals.every(a => a.approvalStatus === "APPROVED" && a.rejectReason === null));
+    const audit = (await fixtureRequest(admin, "drivers/admin/audit")).filter(a => a.targetDriverId === driverId);
+    assert.deepEqual(audit.map(a => a.action), ["APPROVE", "REJECT", "APPROVE"]);
+    const approvedAgain = await fixtureRequest(driver, "drivers/me");
+    assert.equal(approvedAgain.status, "OFFLINE");
+    pass("Bốn yêu cầu duyệt lại đồng thời chỉ thêm một quyết định và giữ tài xế ở OFFLINE");
     assert.deepEqual(errors, []);
     pass("Không có lỗi JavaScript pageerror trong luồng kiểm thử");
     await fixtureRequest(driver, "drivers/me/availability", "PUT", { online: false });
@@ -495,7 +596,7 @@ async function eventually(fn, message, timeout = 18000) {
           viewport: ["1440×1000", "390×844"],
           browser: await browser.version(),
           sample: { rider: riderName, rideId, km: quote.distanceKm, fareVnd: quote.totalVnd, receipt },
-          note: "Two independent browser contexts, newly registered test accounts, simulated location and payment.",
+          note: "Three independent browser contexts: rider, driver and admin. Simulated location and payment.",
         },
         null,
         2,
@@ -506,6 +607,8 @@ async function eventually(fn, message, timeout = 18000) {
     await browser.close();
   }
 })().catch((e) => {
-  console.error(e);
+  const message = String(e.stack || e);
+  const secret = process.env.TEST_ADMIN_PASSWORD;
+  console.error(secret ? message.replaceAll(secret, "[ẩn]") : message);
   process.exit(1);
 });
