@@ -262,11 +262,16 @@ async function eventually(fn, message, timeout = 18000) {
     await customer.getByLabel("Điểm đến", { exact: true }).selectOption("5");
     const quote = await (await quoteReply).json();
     await eventually(() => book.isEnabled(), "Không lấy lại được báo giá");
-    assert.equal(quote.totalVnd, Math.round(quote.distanceKm * 8000));
+    const extraKm = Math.round(Math.max(0, quote.distanceKm - quote.baseDistanceKm) * 100) / 100;
+    assert.equal(quote.baseFareVnd, 15000);
+    assert.equal(quote.baseDistanceKm, 2);
+    assert.equal(quote.totalVnd, quote.baseFareVnd + Math.round(extraKm * quote.ratePerKm));
     assert.equal(quote.distanceMethod, "DEMO_ROUTE");
     await customer.getByText("Xem cách tính giá").click();
-    await visible(customer.locator(".fare-details").getByText(/8.000.*\/km/));
-    pass("Khách xem số km, đơn giá và tổng tiền đúng công thức trước khi đặt");
+    await visible(customer.locator(".fare-details").getByText(/2 km đầu \(giá mở cửa\)/));
+    await visible(customer.locator(".fare-details > div").first().getByText(/15\.000/));
+    await visible(customer.locator(".fare-details").getByText(/km tiếp theo × 8\.000.*\/km/));
+    pass("Khách xem số km, giá mở cửa, đơn giá và tổng tiền đúng công thức trước khi đặt");
     await customer.screenshot({
       path: path.join(output, "02-booking.png"),
       fullPage: true,
@@ -411,7 +416,7 @@ async function eventually(fn, message, timeout = 18000) {
     await admin.getByLabel("Trạng thái chuyến").selectOption("COMPLETED");
     const adminRide = admin.getByRole("article", { name: rideId, exact: true });
     await visible(adminRide.getByText(/PTIT · Man Thiện → Landmark 81/));
-    await visible(adminRide.getByText(/12,96 km.*103.680/));
+    await visible(adminRide.getByText(/12,96 km.*102\.680/));
     assert.equal(await adminRide.getByRole("button").count(), 0);
     pass("Admin lọc chuyến, thấy trạng thái trống và đúng quãng đường, cước đã chốt");
     await admin.getByRole("tab", { name: "Thanh toán", exact: true }).click();

@@ -1,6 +1,17 @@
 # Kiểm thử và giới hạn xác minh
 
-## Bản quản trị trên nhánh `feature/admin` · 04/12/2026
+## Cập nhật biểu giá mở cửa & tối ưu hạ tầng (Giai đoạn 1) · 04/12/2026
+
+| Phép kiểm | Môi trường và kết quả |
+|---|---|
+| `mvn -B test` (container `maven:3.9-eclipse-temurin-21`) | Java 21. **15/15 JUnit** gồm 4 ca `AdminAccountTest`, 4 ca `DriverApprovalTest` và 7 ca `FareCalculatorTest` (cước tối thiểu 15.000 đ trong 2 km đầu, 8.000 đ/km tiếp theo, đối xứng hai chiều, cấu hình tùy chỉnh và đầu vào sai). |
+| `python scripts/check_all.py --docker --build` | Bốn backend container mới build và bốn database MySQL cô lập. **62/62** kiểm tra nghiệp vụ và HTTP (bao gồm kiểm tra chuyến ≤ 2 km trả 15.000 đ và chuyến 2,20 km trả 16.600 đ). [Kết quả MySQL](test-results-mysql.json) |
+| `npm run typecheck`, `npm run build` & `node tests/ui/check_ui.cjs` | Next.js production + TypeScript build thành công. Ba phiên Chrome (1440×1000 và 390×844) với 4 backend Docker/MySQL cô lập qua **39/39** (tuyến PTIT · Man Thiện → Landmark 81 dài 12,96 km, cước **102.680 đ**, hiển thị giá mở cửa 15.000 đ/2 km đầu + 10,96 km × 8.000 đ/km). [Chrome MySQL](ui-test-results-mysql.json) |
+| `docker compose config --quiet` | Đạt cả `compose.yaml` lẫn cấu hình kết hợp `compose.cloud.yml`. |
+
+*Ghi chú:* Bộ test H2 runner trực tiếp trên máy Windows (`scripts/check_all.py` không có `--docker` và `scripts/check_browser.py`) chưa chạy lại sau thay đổi biểu giá vì máy hiện không có JDK trong PATH; toàn bộ 15 ca JUnit vẫn chạy trực tiếp với H2 trong container Maven.
+
+## Bản quản trị trên nhánh `feature/admin` (mốc trước biểu giá mở cửa) · 04/12/2026
 
 | Phép kiểm | Môi trường và kết quả |
 |---|---|

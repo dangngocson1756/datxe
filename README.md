@@ -8,7 +8,7 @@ Frontend Next.js/TypeScript, backend Java 21/Spring Boot. Mỗi backend chạy b
 
 - **Tài khoản.** Khách và tài xế đăng ký riêng rồi đăng nhập. Hồ sơ xe mới chờ quản trị viên duyệt. Tài xế đã duyệt chọn vị trí và bật sẵn sàng để nhận chuyến.
 - **Định vị mô phỏng.** Tài xế chọn điểm đứng, sau đó có thể cho xe di chuyển dọc lộ trình. Driver Service lưu tọa độ và thời điểm cập nhật. Khách xem vị trí trong lúc chuyến còn hoạt động. Web dùng các địa điểm mẫu hoặc điểm chọn trên bản đồ, không cần quyền vị trí thiết bị.
-- **Cước theo quãng đường.** Ride Service cộng chiều dài hai đoạn nối điểm đón, điểm rẽ và điểm đến của lộ trình mô phỏng. Hệ thống làm tròn quãng đường đến 0,01 km rồi nhân **8.000 đ/km**. Ví dụ 2,20 km có cước **17.600 đ**. Giá chốt khi đặt và giữ nguyên trong lịch sử. Số phút hiển thị chỉ là ước tính. Lộ trình này chưa có dữ liệu dẫn đường thực tế.
+- **Cước theo quãng đường (kiểu giá mở cửa).** Ride Service cộng chiều dài hai đoạn nối điểm đón, điểm rẽ và điểm đến của lộ trình mô phỏng, làm tròn đến 0,01 km. Biểu giá mặc định áp dụng **15.000 đ cho 2 km đầu** (chuyến ≤ 2 km trả tối thiểu 15.000 đ) và **8.000 đ/km** cho phần quãng đường tiếp theo (chỉnh được qua `FARE_BASE_VND`, `FARE_BASE_KM`, `FARE_RATE_PER_KM`). Ví dụ 2,20 km có cước **16.600 đ**; tuyến PTIT · Man Thiện → Landmark 81 dài 12,96 km có cước **102.680 đ**. Giá chốt khi đặt và giữ nguyên trong lịch sử. Số phút hiển thị chỉ là ước tính. Lộ trình này chưa có dữ liệu dẫn đường thực tế.
 - **Thanh toán mô phỏng.** Chỉ khách đã đặt mới có thể trả cước của chuyến đã hoàn thành. Payment lấy số tiền từ Ride, ghi từng lần thử cùng kết quả và thời điểm, cấp một biên nhận khi thành công và chống gửi trùng. Giao dịch được lưu trong database của Payment. Bản local không kết nối ngân hàng hoặc sandbox bên ngoài.
 
 Nếu thầy yêu cầu tính cước theo đường bộ thực, dùng sandbox thanh toán hoặc có URL cloud, nhóm cần xác nhận tiêu chí cụ thể. Cấu hình chạy trên VM Google Cloud/Azure có trong `docs/TRIEN_KHAI_CLOUD.md`.
@@ -132,11 +132,45 @@ Trong Docker, backend và MySQL chỉ mở trong mạng container; máy chủ ch
 | `scripts/` | Chạy local, sinh cấu hình, kiểm thử |
 | `docs/` | Giải thích, demo, API, cloud, kết quả kiểm thử |
 
-## 5. Kiểm thử và tài liệu báo cáo
+### Ngôn ngữ và vai trò trong repository
 
-**13/13 JUnit** đã qua. Bộ API qua **61/61 trên H2 và 61/61 trên Docker/MySQL**. Ba phiên Chrome khách, tài xế và admin qua **39/39 trên H2 và 39/39 trên Docker/MySQL**. Next.js production và TypeScript build thành công. Tuyến PTIT · Man Thiện → Landmark 81 dài **12,96 km**, cước **103.680 đ**. Lịch sử ghi lần thanh toán thất bại rồi thành công, cả hai xuất hiện ở tab quản trị. [Nhật ký và lệnh kiểm thử](docs/KIEM_THU.md)
+Thanh **Languages** của GitHub thống kê theo tổng số byte của mọi tệp được git theo dõi, bao gồm cả script hỗ trợ và kiểm thử:
 
-Khi nâng cấp volume MySQL đang dùng, **6/6 tài xế cũ** có trạng thái APPROVED. Hai chuyến có cước cũ **22.000 đ** vẫn giữ đúng số tiền và biên nhận. Tài xế tạo hồ sơ mới bắt đầu ở PENDING, kể cả xe mẫu khi khởi tạo database trống. Sau khi dừng và mở lại đủ sáu container, dữ liệu của bảy bảng khớp trước và sau, gồm cả biên nhận và nhật ký quản trị. [Hiện trạng và dữ liệu đã đối chiếu](docs/TONG_HOP_HIEN_TRANG.md)
+| Ngôn ngữ | Thư mục / tệp chính | Vai trò | Chạy trên production? |
+|---|---|---|---|
+| TypeScript | `frontend/` | Giao diện Next.js và route proxy `/api/*` | Có |
+| Java | `backend/` | Bốn microservice Spring Boot và thư viện `common` | Có |
+| CSS | `frontend/app/globals.css` | Giao diện web và bố cục responsive | Có |
+| Shell | `docker/mysql/01-init.sh` | Khởi tạo bốn database và bốn user MySQL | Hạ tầng Docker |
+| Python | `scripts/` | Sinh `.env`, chạy local, đối chiếu nâng cấp và kiểm thử API | Không (công cụ & test) |
+| JavaScript | `tests/ui/check_ui.cjs` | Kiểm thử tự động ba phiên trình duyệt với Playwright | Không (kiểm thử) |
+
+## 5. Đóng gói bài nộp sạch (tránh lộ secret và file rác)
+
+Tuyệt đối **không** nén trực tiếp cả thư mục `RideCloud_Nhom8` để nộp bài hoặc copy lên máy chủ vì thư mục làm việc chứa `.env` (khóa `JWT_SECRET`, `INTERNAL_KEY`, mật khẩu MySQL), `data/` (`local-secrets.json`, file H2, log), `node_modules/`, `target/`, `.next/` và các tệp tạm hệ điều hành (như `*.winmd`).
+
+Dùng `git archive` để tạo gói ZIP chỉ gồm mã nguồn, cấu hình mẫu và tài liệu đã được git theo dõi:
+
+```powershell
+git archive --format=zip --prefix=RideCloud_Nhom8/ -o ../RideCloud_Nhom8_nop_bai.zip HEAD
+```
+
+Kiểm tra nhanh nội dung file ZIP trước khi nộp để chắc chắn không có `.env`, `data/`, `local-secrets.json`, `*.mv.db`, `*.log` hay `*.winmd`:
+
+```powershell
+python -c "import zipfile; z=zipfile.ZipFile('../RideCloud_Nhom8_nop_bai.zip'); print([n for n in z.namelist() if any(k in n for k in ('.env','local-secrets','.mv.db','.log','.winmd','node_modules','/target/'))])"
+```
+
+Nếu danh sách in ra rỗng `[]` là đạt. Nếu trước đây từng gửi tệp `.env` hoặc `local-secrets.json` ra ngoài, hãy tạo lại bộ khóa mới bằng `python scripts/setup_env.py` trên môi trường sạch.
+
+## 6. Kiểm thử và tài liệu báo cáo
+
+- **15/15 JUnit** đã qua (`mvn -B test` trong container Maven JDK 21: 4 ca `AdminAccountTest`, 4 ca `DriverApprovalTest`, 7 ca `FareCalculatorTest`).
+- **62/62 API Docker/MySQL** đã qua (`python scripts/check_all.py --docker --build` với 4 backend container và MySQL 8.4 cô lập).
+- **39/39 giao diện Chrome** đã qua trên Next.js production build + 4 backend Docker/MySQL thử nghiệm. Next.js production (`npm run build`) và TypeScript (`tsc --noEmit`) đều qua.
+- Tuyến PTIT · Man Thiện → Landmark 81 dài **12,96 km**, áp dụng giá mở cửa **15.000 đ** (2 km đầu) + 10,96 km × 8.000 đ/km = **102.680 đ**. Chuyến ngắn ≤ 2 km trả tối thiểu **15.000 đ**. Lịch sử ghi lần thanh toán thất bại rồi thành công, cả hai xuất hiện ở tab quản trị. *(Bộ test local H2 trước đây ghi nhận 61/61 API và 39/39 UI ở mốc `feature/admin`; sau khi đổi biểu giá mở cửa chỉ mới chạy lại trên Maven JUnit + Docker/MySQL.)* [Nhật ký và lệnh kiểm thử](docs/KIEM_THU.md)
+
+Khi nâng cấp volume MySQL đang dùng, **6/6 tài xế cũ** có trạng thái APPROVED. Hai chuyến có cước cũ **22.000 đ** (và các chuyến mốc trước 103.680 đ) giữ nguyên số tiền và biên nhận. Tài xế tạo hồ sơ mới bắt đầu ở PENDING, kể cả xe mẫu khi khởi tạo database trống. Sau khi dừng và mở lại đủ sáu container, dữ liệu của bảy bảng khớp trước và sau, gồm cả biên nhận và nhật ký quản trị. [Hiện trạng và dữ liệu đã đối chiếu](docs/TONG_HOP_HIEN_TRANG.md)
 
 - [Giải thích từ cơ bản đến luồng code](docs/GIAI_THICH_DE_BAO_CAO.md).
 - [Kịch bản demo và câu hỏi thầy có thể hỏi](docs/DEMO_VA_CAU_HOI.md).
@@ -147,7 +181,7 @@ Khi nâng cấp volume MySQL đang dùng, **6/6 tài xế cũ** có trạng thá
 
 Không có Redis, Kafka, Kubernetes, ứng dụng điện thoại native hoặc cổng thanh toán thật trong bản này. Chúng không xuất hiện trong phần yêu cầu đề mà nhóm đã cung cấp. Dùng bốn service nhỏ để tập trung giải thích được ranh giới dữ liệu, giao tiếp mạng, container và cách triển khai.
 
-## 6. Lỗi thường gặp
+## 7. Lỗi thường gặp
 
 | Hiện tượng | Cách kiểm tra |
 |---|---|

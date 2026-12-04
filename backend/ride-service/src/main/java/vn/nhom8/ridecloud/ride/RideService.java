@@ -102,6 +102,8 @@ public class RideService {
     r.distanceKm = quote.distanceKm();
     r.viaLat = quote.viaLat();
     r.viaLng = quote.viaLng();
+    r.baseFareVnd = quote.baseFareVnd();
+    r.baseDistanceKm = quote.baseDistanceKm();
     r.ratePerKm = quote.ratePerKm();
     r.durationMinutes = quote.durationMinutes();
     r.fareVnd = quote.totalVnd();

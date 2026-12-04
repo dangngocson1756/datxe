@@ -7,7 +7,14 @@ import java.time.Instant;
 @Entity
 @Table(
     name = "rides",
-    uniqueConstraints = @UniqueConstraint(columnNames = {"rider_id", "request_key"}))
+    uniqueConstraints = @UniqueConstraint(columnNames = {"rider_id", "request_key"}),
+    indexes = {
+      @Index(name = "idx_rides_created", columnList = "created_at, id"),
+      @Index(name = "idx_rides_status_created", columnList = "status, created_at, id"),
+      @Index(name = "idx_rides_rider_created", columnList = "rider_id, created_at"),
+      @Index(name = "idx_rides_driver_created", columnList = "driver_id, created_at"),
+      @Index(name = "idx_rides_release_pending", columnList = "release_pending")
+    })
 public class Ride {
   @Id
   @Column(length = 36)
@@ -42,9 +49,11 @@ public class Ride {
   public double dropoffLat;
   public double dropoffLng;
   public double distanceKm;
-  // Các chuyến được đặt trước khi đổi biểu cước giữ nguyên số tiền và không có điểm rẽ.
+  // Các chuyến được đặt trước khi đổi biểu cước giữ nguyên số tiền và các trường tùy chọn cũ.
   public Double viaLat;
   public Double viaLng;
+  public Long baseFareVnd;
+  public Double baseDistanceKm;
   public Long ratePerKm;
   public int durationMinutes;
   public long fareVnd;

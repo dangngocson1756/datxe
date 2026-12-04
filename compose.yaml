@@ -17,7 +17,7 @@ x-backend: &backend
     timeout: 5s
     retries: 12
     # Bốn JVM khởi động cùng lúc có thể cần hơn 5 phút trên Docker Desktop.
-    # Phép kiểm tra thành công vẫn cho frontend chạy ngay.
+    # Frontend khởi động độc lập để báo trạng thái từng dịch vụ; lệnh up --wait vẫn chờ đủ healthy.
     start_period: 5m
 services:
   mysql:
@@ -81,6 +81,9 @@ services:
     environment:
       <<: *app-env
       PORT: 8083
+      FARE_BASE_VND: ${FARE_BASE_VND:-15000}
+      FARE_BASE_KM: ${FARE_BASE_KM:-2.0}
+      FARE_RATE_PER_KM: ${FARE_RATE_PER_KM:-8000}
       DB_URL: jdbc:mysql://mysql:3306/ridecloud_ride?allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=UTC
       DB_USER: ride_app
       DB_PASSWORD: ${RIDE_DB_PASSWORD}
@@ -106,10 +109,10 @@ services:
       RIDE_URL: http://ride-service:8083
       PAYMENT_URL: http://payment-service:8084
     depends_on:
-      user-service: {condition: service_healthy}
-      driver-service: {condition: service_healthy}
-      ride-service: {condition: service_healthy}
-      payment-service: {condition: service_healthy}
+      user-service: {condition: service_started}
+      driver-service: {condition: service_started}
+      ride-service: {condition: service_started}
+      payment-service: {condition: service_started}
     networks: [app]
     healthcheck:
       test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]

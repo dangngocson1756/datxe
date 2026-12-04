@@ -1,5 +1,5 @@
 {
-  "passed": 61,
+  "passed": 62,
   "failed": 0,
   "checks": [
     "Bốn service và bốn database khởi động độc lập",
@@ -20,12 +20,13 @@
     "Thu hồi đưa tài xế rảnh về OFFLINE và loại khỏi ghép chuyến",
     "Tìm đúng tài xế ở khu vực thử",
     "Yêu cầu giữ xe đến muộn không hồi sinh chuyến đã hủy",
-    "Quãng đường hai đoạn được làm tròn 0,01 km và nhân đúng 8.000 đ/km",
+    "Quãng đường 2,20 km áp dụng giá mở cửa 15.000 đ cho 2 km đầu và 8.000 đ/km tiếp theo (16.600 đ)",
+    "Chuyến trong phạm vi 2 km đầu trả đúng giá mở cửa 15.000 đ",
     "Từ chối tọa độ ngoài miền hợp lệ",
     "Từ chối điểm đến trùng điểm đón",
     "Tài xế không được đặt chuyến dưới vai trò khách",
     "Hai khách cùng đặt chỉ một khách giữ được tài xế",
-    "Quãng đường, điểm rẽ, đơn giá và tổng cước chốt đúng báo giá",
+    "Quãng đường, điểm rẽ, biểu giá và tổng cước chốt đúng báo giá",
     "Chuyến được phân đúng tài xế",
     "Gửi lại cùng khóa không tạo thêm chuyến",
     "Không dùng một khóa cho hai nội dung đặt xe",

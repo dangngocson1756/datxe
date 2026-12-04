@@ -8,7 +8,7 @@ Mở ba phiên trình duyệt riêng cho khách, tài xế và admin. User Servi
 |---|---|---|
 | 0:00–0:45 | Tài xế đăng ký, đăng nhập, khai hồ sơ xe | Hồ sơ chờ duyệt. Nút sẵn sàng đang khóa |
 | 0:45–1:15 | Admin đăng nhập, chọn hồ sơ, bấm Duyệt rồi Xác nhận duyệt | Driver ghi quyết định và nhật ký trong một giao dịch. Tài xế chọn PTIT · Man Thiện rồi bật sẵn sàng |
-| 1:15–2:00 | Khách đăng ký, đăng nhập, chọn PTIT · Man Thiện → Landmark 81 | Mở cách tính giá, 12,96 km × 8.000 đ/km = 103.680 đ |
+| 1:15–2:00 | Khách đăng ký, đăng nhập, chọn PTIT · Man Thiện → Landmark 81 | Mở cách tính giá: 2 km đầu 15.000 đ + 10,96 km × 8.000 đ/km = 102.680 đ (tổng 12,96 km) |
 | 2:00–2:45 | Bấm đặt xe | Ride gọi Driver giữ tài xế gần nhất còn sẵn sàng |
 | 2:45–3:45 | Cửa sổ tài xế nhận và bắt đầu | Backend kiểm tra đúng tài xế và thứ tự trạng thái |
 | 3:45–4:30 | Chạy lộ trình giả lập | Driver Service lưu tọa độ mô phỏng. Cửa sổ khách đọc vị trí qua API khoảng 3 giây một lần |
@@ -41,7 +41,7 @@ Ca ngắt Driver, hoàn thành chuyến và nhả xe sau phục hồi đã qua t
 | Hai khách giành một tài xế thì sao? | Driver khóa bản ghi trong transaction rồi kiểm tra lại trạng thái. Một người giữ được, người còn lại tìm xe khác hoặc nhận lỗi. |
 | Bấm đặt nhiều lần thì sao? | Cùng Idempotency-Key trả chuyến cũ; unique activeRider ngăn tạo hai chuyến đang hoạt động cho một khách. |
 | Đặt giá 1 đồng trong request có được không? | Không. Ride tính giá; Payment lấy giá đã lưu từ Ride. Frontend không quyết định giá. |
-| Tiền dựa trên quãng đường nào? | Số km của lộ trình mô phỏng đang vẽ, làm tròn đến 0,01 km rồi nhân 8.000 đ. |
+| Tiền dựa trên quãng đường nào? | Số km của lộ trình mô phỏng đang vẽ, làm tròn đến 0,01 km. Áp dụng giá mở cửa 15.000 đ cho 2 km đầu và 8.000 đ/km cho phần còn lại (chuyến ≤ 2 km trả tối thiểu 15.000 đ). |
 | Vị trí xe lấy từ đâu? | Tài xế chọn điểm và chạy mô phỏng. Driver ghi tọa độ và thời điểm, khách đọc lại khi chuyến đang hoạt động. |
 | Vị trí cập nhật thế nào? | Giao diện đọc API khoảng 3 giây một lần trong lúc theo dõi chuyến. |
 | Vì sao Driver tắt mà vẫn hoàn thành chuyến được? | Ride lưu kết thúc và cờ releasePending trước, sau đó thử nhả xe. Không gọi được thì tác vụ định kỳ thử lại. |

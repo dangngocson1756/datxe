@@ -40,6 +40,8 @@ export type Ride = {
   distanceKm: number;
   viaLat: number | null;
   viaLng: number | null;
+  baseFareVnd?: number | null;
+  baseDistanceKm?: number | null;
   ratePerKm: number | null;
   durationMinutes: number;
   fareVnd: number;
@@ -52,6 +54,8 @@ export type Quote = {
   durationMinutes: number;
   viaLat: number;
   viaLng: number;
+  baseFareVnd: number;
+  baseDistanceKm: number;
   ratePerKm: number;
   totalVnd: number;
   distanceMethod: string;

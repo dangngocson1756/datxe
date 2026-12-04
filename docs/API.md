@@ -79,7 +79,7 @@ Thanh toán thử — thay ID bằng ID chuyến thật vừa hoàn thành:
 {"rideId":"<UUID của chuyến>","outcome":"SUCCESS"}
 ```
 
-Báo giá trả `viaLat`, `viaLng`, `distanceMethod: "DEMO_ROUTE"`, `distanceKm`, `ratePerKm`, `totalVnd` và `durationMinutes`. Lộ trình mẫu đi qua điểm rẽ do Ride trả. Giá bằng số km đã làm tròn đến hai chữ số nhân đơn giá. Khi đặt, Ride chốt các giá trị này và lưu tổng cước trong `fareVnd`.
+Báo giá trả `viaLat`, `viaLng`, `distanceMethod: "DEMO_ROUTE"`, `distanceKm`, `baseFareVnd`, `baseDistanceKm`, `ratePerKm`, `totalVnd` và `durationMinutes`. Lộ trình mẫu đi qua điểm rẽ do Ride trả. Biểu giá mặc định áp dụng **15.000 đ** cho **2 km đầu** và **8.000 đ/km** cho phần quãng đường vượt 2 km (làm tròn quãng đường đến 0,01 km). Khi đặt, Ride chốt các giá trị này và lưu tổng cước trong `fareVnd`; các chuyến cũ trước khi đổi biểu cước vẫn giữ nguyên `fareVnd` đã lưu.
 
 Payment trả `id`, `rideId`, `amountVnd`, `status`, `attempts`, `updatedAt`, `receiptCode`, `mode: "SIMULATED"` và `history`. Mỗi phần tử trong `history` có `number`, `outcome` và `recordedAt`, sắp theo thứ tự thử. Trước lần thử đầu tiên, trạng thái là `UNPAID`, lịch sử rỗng. Giá lấy từ chuyến đã hoàn thành. Gửi lại cùng khóa giữ nguyên số lần thử, và một chuyến thành công chỉ có một biên nhận. Lịch sử của bản cũ có thể chỉ có trạng thái tổng hợp.
 

@@ -12,7 +12,7 @@
     "Giao diện chặn điểm đến trùng điểm đón",
     "Chọn điểm đến bằng cách bấm bản đồ",
     "Proxy bảo vệ đủ sáu API admin khi thiếu JWT và khi khách hoặc tài xế đăng nhập",
-    "Khách xem số km, đơn giá và tổng tiền đúng công thức trước khi đặt",
+    "Khách xem số km, giá mở cửa, đơn giá và tổng tiền đúng công thức trước khi đặt",
     "Đặt chuyến thành công và hiển thị tài xế được phân",
     "Tài xế nhận chuyến; trình duyệt khách tự cập nhật trạng thái",
     "Bắt đầu chuyến và ẩn thao tác hủy khi đang di chuyển",
@@ -48,11 +48,11 @@
   ],
   "browser": "158.0.8127.89",
   "sample": {
-    "rider": "khach_ui_ba2f2e08",
-    "rideId": "3600d5b2-23d5-48cc-b3f5-0f289695cd79",
+    "rider": "khach_ui_06095ac4",
+    "rideId": "a355123e-5e9b-47c1-aa95-fd2c2bd545f3",
     "km": 12.96,
-    "fareVnd": 103680,
-    "receipt": "DEMO-5527BC553E8047F38FFBCE1EC5914232"
+    "fareVnd": 102680,
+    "receipt": "DEMO-E4800437ECCD458A9358E416F84469D0"
   },
   "note": "Three independent browser contexts: rider, driver and admin. Simulated location and payment."
 }

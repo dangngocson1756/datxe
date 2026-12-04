@@ -4,9 +4,10 @@ import jakarta.persistence.*;
 import java.time.Instant;
 
 @Entity
-@Table(name = "payment_attempts", uniqueConstraints = {
-    @UniqueConstraint(columnNames = {"ride_id", "attempt_number"})
-})
+@Table(
+    name = "payment_attempts",
+    uniqueConstraints = {@UniqueConstraint(columnNames = {"ride_id", "attempt_number"})},
+    indexes = @Index(name = "idx_payment_attempts_recorded", columnList = "recorded_at, id"))
 public class PaymentAttempt {
   @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
   public Long id;

@@ -6,7 +6,9 @@ import org.hibernate.annotations.Immutable;
 
 @Entity
 @Immutable
-@Table(name = "admin_audit_log")
+@Table(
+    name = "admin_audit_log",
+    indexes = @Index(name = "idx_audit_created", columnList = "created_at, id"))
 public class AdminAuditLog {
   @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
   public Long id;

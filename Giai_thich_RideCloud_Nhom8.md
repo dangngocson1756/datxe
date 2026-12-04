@@ -43,18 +43,26 @@ Dữ liệu `riderId`/`driverId` trong Ride là ID tham chiếu qua dịch vụ.
 
 ```mermaid
 flowchart TD
-  B[Trình duyệt] --> G[Next.js và proxy API]
-  G --> U[User Service]
-  G --> R[Ride Service]
-  G --> D[Driver Service]
-  G --> P[Payment Service]
-  R -->|Giữ xe và theo dõi| D
-  P -->|Kiểm tra chuyến và giá| R
-  D -->|Tra ngày đăng ký khi admin xem hồ sơ| U
-  U --> UD[(User DB)]
-  D --> DD[(Driver DB)]
-  R --> RD[(Ride DB)]
-  P --> PD[(Payment DB)]
+  B["Trình duyệt (poll 3s–15s)"] --> C["Caddy HTTPS :80/:443 (compose.cloud.yml)"]
+  C -.-> G["Next.js BFF / Proxy (/api/*)"]
+  B -- "Local/HTTP :3000" --> G
+  G --> U["User Service :8081"]
+  G --> R["Ride Service :8083"]
+  G --> D["Driver Service :8082"]
+  G --> P["Payment Service :8084"]
+  R -->|"Giữ, nhả xe & theo dõi (/internal)"| D
+  P -->|"Kiểm tra chuyến & lấy cước (/internal)"| R
+  D -->|"Tra ngày đăng ký khi duyệt (/internal)"| U
+  subgraph DB["Docker: 1 MySQL 8.4 (4 schema & 4 user riêng) · Local: 4 file H2"]
+    UD[("ridecloud_user")]
+    DD[("ridecloud_driver")]
+    RD[("ridecloud_ride")]
+    PD[("ridecloud_payment")]
+  end
+  U --> UD
+  D --> DD
+  R --> RD
+  P --> PD
 ```
 
 Frontend đóng vai trò một cổng proxy nhẹ qua các route `/api/...`. Đây **không phải Spring Cloud Gateway**, chưa có discovery server hoặc cân bằng tải nhiều replica. `USER_URL`, `DRIVER_URL`, `RIDE_URL`, `PAYMENT_URL` cấu hình địa chỉ service. Trong Compose các tên service được phân giải trong mạng Docker.
@@ -89,6 +97,20 @@ sequenceDiagram
 
 Nếu không có xe, Driver trả lỗi 409; Ride đánh dấu `FAILED`, giải phóng `activeRider` và thực hiện thao tác nhả xe để xử lý cả trường hợp request giữ xe bị đến muộn.
 
+Luồng thanh toán sau khi hoàn thành chuyến:
+
+```mermaid
+sequenceDiagram
+  participant Web as Web khách
+  participant Pay as Payment Service
+  participant Ride as Ride Service
+  Web->>Pay: POST /api/payments (JWT + Idempotency-Key)
+  Pay->>Ride: GET /internal/rides/{id} (X-Internal-Key)
+  Ride-->>Pay: Chủ chuyến, COMPLETED, fareVnd
+  Pay->>Pay: Khóa bản ghi, kiểm tra khóa trùng, ghi payments & payment_attempts
+  Pay-->>Web: Kết quả lần thử và mã biên nhận (nếu SUCCESS)
+```
+
 ## 6. Trạng thái chuyến
 
 ```mermaid
@@ -113,10 +135,16 @@ File `backend/common/.../Geo.java` tính khoảng cách Haversine giữa hai c�
 Trong `FareCalculator.java`:
 
 - Ride tạo điểm rẽ cho lộ trình mô phỏng, cộng độ dài Haversine của hai đoạn rồi làm tròn đến 0,01 km. Bản đồ và xe mô phỏng dùng cùng điểm rẽ.
-- Cước = quãng đường đã làm tròn × **8.000 đ/km**. Ride lưu quãng đường, đơn giá và tổng cước ngay lúc đặt.
+- Biểu giá mở cửa kiểu gọi xe công nghệ (cấu hình qua `FARE_BASE_VND`, `FARE_BASE_KM`, `FARE_RATE_PER_KM`):
+  - **2 km đầu** (giá mở cửa / cước tối thiểu): **15.000 đ** (chuyến dài ≤ 2 km vẫn tính 15.000 đ).
+  - **Phần quãng đường vượt 2 km**: cộng thêm **8.000 đ/km**.
+  - Ride lưu `distanceKm`, `baseFareVnd`, `baseDistanceKm`, `ratePerKm` và tổng `fareVnd` ngay lúc đặt.
 - Thời gian ước tính theo vận tốc 25 km/h, chỉ hiển thị để tham khảo.
 
-Ví dụ, một lộ trình mô phỏng dài 2 km có cước **16.000 đ**.
+Ví dụ:
+- Chuyến ngắn 0,92 km (Chợ Bến Thành → Nhà thờ Đức Bà): cước **15.000 đ**.
+- Chuyến 2,20 km: `15.000 + (2,20 − 2,00) × 8.000` = **16.600 đ**.
+- Tuyến PTIT · Man Thiện → Landmark 81 dài 12,96 km: `15.000 + 10,96 × 8.000` = **102.680 đ**.
 
 Tọa độ phải hợp lệ. Khoảng cách Haversine dưới 50 m hoặc trên 200 km bị từ chối để giữ phạm vi demo.
 
@@ -139,6 +167,23 @@ Một `rideId` có một bản ghi tổng trong `payments`. Trong cùng transact
 Database transaction chỉ đảm bảo trong **một service**. Không thể giả định thao tác lưu Ride và đổi Driver là cùng một transaction.
 
 Khi khách hủy hoặc tài xế hoàn thành, Ride cập nhật trạng thái chuyến và đặt `releasePending=true` trước. Sau đó gọi Driver để nhả xe. Nếu Driver đang ngừng, chuyến vẫn kết thúc; cờ còn lại trong DB. Tác vụ `reconcile()` chạy sau mỗi khoảng 10 giây để thử lại. Khi Driver phục hồi và nhả xe thành công, Ride xóa cờ.
+
+```mermaid
+sequenceDiagram
+  participant DriverUI as Web tài xế
+  participant Ride as Ride Service
+  participant Driver as Driver Service (đang tắt)
+  DriverUI->>Ride: POST /api/rides/{id}/complete
+  Ride->>Ride: Lưu COMPLETED & releasePending=true
+  Ride-xDriver: POST /internal/drivers/release/{id} (lỗi 503)
+  Ride-->>DriverUI: 200 OK (chuyến đã hoàn thành, chờ đồng bộ)
+  Note over Ride,Driver: Driver Service khởi động lại
+  loop Mỗi 10 giây (@Scheduled reconcile)
+    Ride->>Driver: POST /internal/drivers/release/{id}
+    Driver-->>Ride: 200 OK (trả tài xế về AVAILABLE hoặc OFFLINE)
+    Ride->>Ride: Đặt releasePending=false
+  end
+```
 
 Đây là **bù trừ và đồng bộ lại đơn giản**, chưa phải nền tảng Saga đầy đủ. Chưa có broker, outbox hay cơ chế xử lý mọi chuỗi sự cố trong hệ thống thực tế. Giao diện có thông báo khi đang chờ đồng bộ tài xế.
 

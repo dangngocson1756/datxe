@@ -12,7 +12,7 @@ Ngày kiểm tra 04/12/2026. Nhánh `feature/admin` bổ sung quản trị vào 
 | Theo dõi chuyến và tiền | `RideService.java`, `PaymentService.java` và các controller, repository tương ứng | Hai danh sách chỉ đọc lấy cước, km và lần thanh toán đã lưu. Mỗi lần thử hiện kết quả riêng cùng trạng thái tổng và biên nhận của chuyến. |
 | Giao diện | `AdminScreen.tsx`, `DriverVehicleForm.tsx`, `page.tsx`, `lib/api.ts` | Admin dùng form đăng nhập chung, có bốn tab. Tài xế thấy quyết định, lý do và có thể cập nhật hồ sơ trong khi chờ hoặc sau khi bị từ chối. |
 
-Chức năng đặt xe, định vị mô phỏng, công thức cước 8.000 đ/km và thanh toán có biên nhận đã có trước nhánh quản trị. Các chuyến cũ giữ số km và cước đã lưu, kể cả các chuyến 22.000 đ.
+Chức năng đặt xe, định vị mô phỏng, biểu giá mở cửa (**15.000 đ cho 2 km đầu + 8.000 đ/km tiếp theo**, cấu hình qua biến môi trường) và thanh toán có biên nhận được hoàn thiện trên nền bản quản trị. Các chuyến cũ trước khi đổi biểu giá giữ nguyên số km và cước đã lưu (22.000 đ, 103.680 đ) nhờ các cột `baseFareVnd`/`baseDistanceKm` cho phép NULL. Ngoài ra bổ sung index phụ cho các bảng `drivers`, `admin_audit_log`, `rides`, `payment_attempts`; bật `server.shutdown=graceful` cho bốn backend; và cho phép `frontend` khởi động không bị khóa cứng bởi healthcheck của từng backend (`service_started`).
 
 <details>
 <summary>Các tệp thay đổi theo thành phần</summary>
@@ -47,13 +47,13 @@ Java 21, Spring Boot, JPA và Maven cho bốn backend. Next.js, TypeScript và L
 |---|---|
 | Đặt xe | Hai tài khoản thực hiện đặt, nhận, bắt đầu, hoàn thành hoặc hủy. Driver chỉ ghép hồ sơ đủ điều kiện, còn rảnh và trong bán kính 10 km. |
 | Định vị tài xế | Driver lưu tọa độ mô phỏng và thời điểm thực. Khách xem được vị trí trong chuyến. GPS trên điện thoại thật và độ chính xác ngoài đường **chưa xác minh**. |
-| Tính phí | Ride cộng chiều dài hai đoạn của tuyến mô phỏng, làm tròn đến 0,01 km rồi nhân 8.000 đ/km. PTIT · Man Thiện → Landmark 81 là 12,96 km, cước 103.680 đ. Đường bộ thực tế **chưa xác minh**. |
+| Tính phí | Ride cộng chiều dài hai đoạn của tuyến mô phỏng, làm tròn đến 0,01 km. Mặc định tính giá mở cửa 15.000 đ cho 2 km đầu (chuyến ≤ 2 km trả tối thiểu 15.000 đ) và 8.000 đ/km cho phần vượt 2 km. PTIT · Man Thiện → Landmark 81 là 12,96 km, cước 102.680 đ. Đường bộ thực tế **chưa xác minh**. |
 | Thanh toán | Kết quả FAILED/SUCCESS được mô phỏng. Số tiền, thời điểm, từng lần thử, quyền truy cập và biên nhận được ghi và kiểm tra trong database. Chưa tích hợp ngân hàng hoặc sandbox bên ngoài. |
 | Bốn microservices | User quản lý tài khoản, Driver quản lý tài xế và duyệt, Ride quản lý chuyến, Payment quản lý giao dịch. Bản Docker có thêm frontend và một máy chủ MySQL, tổng cộng sáu container. |
 
 ## 4. Kiểm thử và dữ liệu
 
-JUnit qua 13/13. Bộ API qua 61/61 trên H2 và 61/61 trên Docker/MySQL riêng cho kiểm thử. Ba phiên Chrome qua 39/39 trên H2 và 39/39 trên web Docker dùng volume đang có dữ liệu. Đã kiểm tra HTTP 401/403, yêu cầu đồng thời, thu hồi giữa chuyến, phản hồi đặt xe đến muộn, đổi tài khoản, mất kết nối Payment và phục hồi. Giao diện có khung nhìn máy tính và điện thoại. [Kết quả và lệnh tái lập](KIEM_THU.md)
+JUnit qua **15/15** (chạy trong container Maven JDK 21). Bộ API qua **62/62** trên Docker/MySQL thử nghiệm (`test-results-mysql.json`). Ba phiên Chrome qua **39/39** trên Next.js production build kết nối 4 container backend + MySQL 8.4 cô lập (`ui-test-results-mysql.json`). *(Bộ test local H2 trực tiếp trên máy chủ Windows đạt 61/61 API và 39/39 UI ở mốc `feature/admin` trước khi đổi biểu giá; chưa chạy lại trực tiếp trên Windows do máy hiện không có JDK trong PATH.)* [Kết quả và lệnh tái lập](KIEM_THU.md)
 
 Trước khi nâng cấp MySQL, đã ghi dấu đối chiếu của 11 tài khoản, 6 hồ sơ tài xế, 8 lượt giữ xe, 8 chuyến, 6 thanh toán và 8 lần thử. Sau nâng cấp, cùng volume `ridecloud_mysql-data` giữ nguyên các trường gốc của từng bản ghi. Cả 6 hồ sơ cũ thành APPROVED. Các hồ sơ này chưa có thời điểm duyệt thủ công. Hồ sơ được tạo qua ứng dụng sau nâng cấp mặc định PENDING.
 

@@ -745,11 +745,40 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
                         </div>
                         <details className="fare-details">
                           <summary>Xem cách tính giá</summary>
-                          <div>
-                            <span>{quote.distanceKm.toLocaleString("vi-VN")} km × {money(quote.ratePerKm)}/km</span>
-                            <b>{money(quote.totalVnd)}</b>
-                          </div>
+                          {quote.baseDistanceKm > 0 ? (
+                            <>
+                              <div>
+                                <span>
+                                  {quote.baseDistanceKm.toLocaleString("vi-VN")} km đầu (giá mở cửa)
+                                </span>
+                                <b>{money(quote.baseFareVnd)}</b>
+                              </div>
+                              {quote.distanceKm > quote.baseDistanceKm && (
+                                <div>
+                                  <span>
+                                    {(
+                                      Math.round((quote.distanceKm - quote.baseDistanceKm) * 100) /
+                                      100
+                                    ).toLocaleString("vi-VN")}{" "}
+                                    km tiếp theo × {money(quote.ratePerKm)}/km
+                                  </span>
+                                  <b>{money(quote.totalVnd - quote.baseFareVnd)}</b>
+                                </div>
+                              )}
+                            </>
+                          ) : (
+                            <div>
+                              <span>
+                                {quote.distanceKm.toLocaleString("vi-VN")} km ×{" "}
+                                {money(quote.ratePerKm)}/km
+                              </span>
+                              <b>{money(quote.totalVnd)}</b>
+                            </div>
+                          )}
                           <p>
+                            {quote.baseDistanceKm > 0
+                              ? `Áp dụng giá mở cửa ${money(quote.baseFareVnd)} cho ${quote.baseDistanceKm.toLocaleString("vi-VN")} km đầu, sau đó ${money(quote.ratePerKm)}/km. `
+                              : ""}
                             Quãng đường là chiều dài lộ trình mô phỏng trên bản đồ.
                             Giá được chốt khi đặt. Thời gian chỉ để tham khảo.
                           </p>
@@ -807,9 +836,15 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
                       </span>
                       <strong>{money(focus.fareVnd)}</strong>
                     </div>
-                    <p className="subtle">{focus.ratePerKm == null
-                      ? "Cước đã chốt theo biểu giá lúc đặt chuyến."
-                      : `Cước đã chốt theo quãng đường · ${money(focus.ratePerKm)}/km`}</p>
+                    <p className="subtle">
+                      {focus.ratePerKm == null
+                        ? "Cước đã chốt theo biểu giá lúc đặt chuyến."
+                        : focus.baseFareVnd != null &&
+                            focus.baseDistanceKm != null &&
+                            focus.baseDistanceKm > 0
+                          ? `Giá mở cửa ${money(focus.baseFareVnd)}/${focus.baseDistanceKm.toLocaleString("vi-VN")} km đầu · ${money(focus.ratePerKm)}/km tiếp theo`
+                          : `Cước đã chốt theo quãng đường · ${money(focus.ratePerKm)}/km`}
+                    </p>
                     {focus.driverId && (
                       <div className="assigned-driver">
                         <div className="driver-avatar">

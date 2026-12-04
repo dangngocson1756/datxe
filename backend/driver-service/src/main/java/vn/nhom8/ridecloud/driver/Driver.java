@@ -7,7 +7,12 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 @Entity
-@Table(name = "drivers")
+@Table(
+    name = "drivers",
+    indexes = {
+      @Index(name = "idx_drivers_status_approval", columnList = "status, approval_status"),
+      @Index(name = "idx_drivers_approval_name", columnList = "approval_status, name, id")
+    })
 public class Driver {
   @Id
   @Column(length = 36)

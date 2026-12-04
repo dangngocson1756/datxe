@@ -261,9 +261,22 @@ def main():
             }
             q = request("ride", "/api/rides/quote", a["token"], "POST", body)
             check(
-                "Quãng đường hai đoạn được làm tròn 0,01 km và nhân đúng 8.000 đ/km",
+                "Quãng đường 2,20 km áp dụng giá mở cửa 15.000 đ cho 2 km đầu và 8.000 đ/km tiếp theo (16.600 đ)",
                 q["distanceMethod"] == "DEMO_ROUTE" and q["distanceKm"] == 2.2
-                and q["totalVnd"] == 17600 and q["ratePerKm"] == 8000,
+                and q["baseFareVnd"] == 15000 and q["baseDistanceKm"] == 2.0
+                and q["totalVnd"] == 16600 and q["ratePerKm"] == 8000,
+            )
+            short_q = request("ride", "/api/rides/quote", a["token"], "POST", {
+                "pickupLabel": "Chợ Bến Thành",
+                "pickupLat": 10.7725,
+                "pickupLng": 106.6980,
+                "dropoffLabel": "Nhà thờ Đức Bà",
+                "dropoffLat": 10.7798,
+                "dropoffLng": 106.6990,
+            })
+            check(
+                "Chuyến trong phạm vi 2 km đầu trả đúng giá mở cửa 15.000 đ",
+                short_q["distanceKm"] <= 2.0 and short_q["totalVnd"] == 15000,
             )
             request(
                 "ride",
@@ -318,8 +331,8 @@ def main():
             ride = results[winner][1]
             rid = ride["id"]
             key = keys[winner]
-            check("Quãng đường, điểm rẽ, đơn giá và tổng cước chốt đúng báo giá",
-                  all(ride[k] == q[k] for k in ["distanceKm", "viaLat", "viaLng", "ratePerKm"])
+            check("Quãng đường, điểm rẽ, biểu giá và tổng cước chốt đúng báo giá",
+                  all(ride[k] == q[k] for k in ["distanceKm", "viaLat", "viaLng", "baseFareVnd", "baseDistanceKm", "ratePerKm"])
                   and ride["fareVnd"] == q["totalVnd"])
             check(
                 "Chuyến được phân đúng tài xế",
