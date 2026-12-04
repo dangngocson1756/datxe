@@ -18,4 +18,6 @@ public final class Contracts {
       Instant locationUpdatedAt) {}
 
   public record RideInfo(String id, String riderId, String driverId, String status, long fareVnd) {}
+
+  public record Registration(String id, String username, Instant registeredAt) {}
 }

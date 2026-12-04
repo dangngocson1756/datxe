@@ -68,6 +68,7 @@ services:
     environment:
       <<: *app-env
       PORT: 8082
+      USER_URL: http://user-service:8081
       DB_URL: jdbc:mysql://mysql:3306/ridecloud_driver?allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=UTC
       DB_USER: driver_app
       DB_PASSWORD: ${DRIVER_DB_PASSWORD}

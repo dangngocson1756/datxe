@@ -2,6 +2,9 @@ package vn.nhom8.ridecloud.driver;
 
 import jakarta.persistence.*;
 import java.time.Instant;
+import org.hibernate.annotations.ColumnDefault;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 @Entity
 @Table(name = "drivers")
@@ -21,6 +24,18 @@ public class Driver {
 
   @Column(nullable = false, length = 12)
   public String status;
+
+  // Giá trị mặc định khi thêm cột bảo toàn quyền nhận chuyến của các hồ sơ đã có.
+  @Enumerated(EnumType.STRING)
+  @JdbcTypeCode(SqlTypes.VARCHAR)
+  @Column(nullable = false, length = 12)
+  @ColumnDefault("'APPROVED'")
+  public ApprovalStatus approvalStatus = ApprovalStatus.PENDING;
+
+  @Column(length = 300)
+  public String rejectReason;
+
+  public Instant reviewedAt;
 
   public double lat;
   public double lng;

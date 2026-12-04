@@ -62,6 +62,7 @@ class Backend:
         self.env.update(secrets_for(self.data))
         self.env.update(
             DEMO_MODE="true",
+            USER_URL=f"http://127.0.0.1:{8081+offset}",
             DRIVER_URL=f"http://127.0.0.1:{8082+offset}",
             RIDE_URL=f"http://127.0.0.1:{8083+offset}",
         )
