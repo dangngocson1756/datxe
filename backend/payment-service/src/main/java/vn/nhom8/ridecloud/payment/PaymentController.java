@@ -2,6 +2,7 @@ package vn.nhom8.ridecloud.payment;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
+import java.util.List;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -14,6 +15,11 @@ public class PaymentController {
   }
 
   public record Pay(@NotNull @Size(min = 36, max = 36) String rideId, @NotNull String outcome) {}
+
+  @GetMapping("/admin/attempts")
+  public List<PaymentService.AdminAttempt> recent(@RequestParam(defaultValue = "50") int limit) {
+    return payments.recent(limit);
+  }
 
   @PostMapping
   public PaymentService.View pay(

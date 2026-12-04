@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.*;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -33,6 +34,22 @@ public class RideService {
     return "DRIVER".equals(Actor.role())
         ? rides.findTop50ByDriverIdOrderByCreatedAtDesc(Actor.id())
         : rides.findTop50ByRiderIdOrderByCreatedAtDesc(Actor.id());
+  }
+
+  public record AdminRide(String id, Instant createdAt, String riderName, String driverName,
+      String pickupLabel, String dropoffLabel, double distanceKm, long fareVnd, String status) {}
+
+  public List<AdminRide> recent(String status, int limit) {
+    Actor.require("ADMIN");
+    if (limit < 1) throw ApiException.bad("Số dòng phải lớn hơn 0.");
+    var page = PageRequest.of(0, Math.min(limit, 200));
+    if (status != null && !Set.of("REQUESTED", "ASSIGNED", "ACCEPTED", "IN_PROGRESS",
+        "COMPLETED", "CANCELLED", "FAILED").contains(status))
+      throw ApiException.bad("Trạng thái chuyến không hợp lệ.");
+    var rows = status == null ? rides.findAllByOrderByCreatedAtDescIdDesc(page)
+        : rides.findByStatusOrderByCreatedAtDescIdDesc(status, page);
+    return rows.stream().map(r -> new AdminRide(r.id, r.createdAt, r.riderName, r.driverName,
+        r.pickupLabel, r.dropoffLabel, r.distanceKm, r.fareVnd, r.status)).toList();
   }
 
   public Ride internal(String id) {

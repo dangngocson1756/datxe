@@ -5,6 +5,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.*;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -33,6 +34,17 @@ public class PaymentService {
   }
 
   public record AttemptView(int number, String outcome, Instant recordedAt) {}
+
+  public record AdminAttempt(String rideId, int number, Instant recordedAt, String outcome,
+      long amountVnd, String paymentStatus, String receiptCode) {}
+
+  public List<AdminAttempt> recent(int limit) {
+    Actor.require("ADMIN");
+    if (limit < 1) throw ApiException.bad("Số dòng phải lớn hơn 0.");
+    return journal.findAllByOrderByRecordedAtDescIdDesc(PageRequest.of(0, Math.min(limit, 200)))
+        .stream().map(a -> new AdminAttempt(a.payment.rideId, a.number, a.recordedAt, a.outcome,
+            a.payment.amountVnd, a.payment.status, a.payment.receiptCode)).toList();
+  }
 
   public record View(
       String id,

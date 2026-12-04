@@ -38,6 +38,12 @@ public class RideController {
     return rides.list();
   }
 
+  @GetMapping("/api/rides/admin/recent")
+  public List<RideService.AdminRide> recent(@RequestParam(required = false) String status,
+      @RequestParam(defaultValue = "50") int limit) {
+    return rides.recent(status, limit);
+  }
+
   @GetMapping("/api/rides/{id}")
   public Ride get(@PathVariable String id) {
     return rides.get(id);
