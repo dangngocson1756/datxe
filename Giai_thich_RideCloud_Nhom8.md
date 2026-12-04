@@ -31,7 +31,7 @@ Một lớp `RideService.java` không tự làm cả hệ thống thành microse
 | Dịch vụ | Dữ liệu sở hữu | Nghiệp vụ chính | File nên mở |
 |---|---|---|---|
 | User | `accounts` | Đăng ký, mã hóa mật khẩu, đăng nhập, cấp JWT | `UserService.java`, `CommonConfiguration.java` |
-| Driver | `drivers`, `reservations` | Vị trí, trạng thái tài xế, chọn/giữ/nhả xe | `DriverService.java` |
+| Driver | `drivers`, `reservations`, `admin_audit_log` | Hồ sơ xe, duyệt và thu hồi, vị trí, giữ/nhả tài xế | `DriverService.java`, `DriverAdminService.java` |
 | Ride | `rides` | Tính giá, đặt chuyến, chuyển trạng thái, bù trừ | `RideService.java`, `FareCalculator.java` |
 | Payment | `payments`, `payment_attempts` | Lưu tiền theo chuyến, biên nhận và từng lần thử | `PaymentService.java` |
 
@@ -50,6 +50,7 @@ flowchart TD
   G --> P[Payment Service]
   R -->|Giữ xe và theo dõi| D
   P -->|Kiểm tra chuyến và giá| R
+  D -->|Tra ngày đăng ký khi admin xem hồ sơ| U
   U --> UD[(User DB)]
   D --> DD[(Driver DB)]
   R --> RD[(Ride DB)]
@@ -68,7 +69,7 @@ Local dùng bốn file H2. Docker dùng bốn database logic, mỗi database có
 4. Khi bấm đặt, frontend tạo `Idempotency-Key`, gửi POST `/api/rides` với tên và tọa độ hai điểm. Frontend **không gửi giá làm nguồn quyết định**.
 5. `RideService.book()` tính lại giá, lưu chuyến trạng thái `REQUESTED`, giữ `activeRider` để một khách không có hai chuyến đang chạy.
 6. Ride gọi API nội bộ `POST /internal/drivers/reserve`, kèm ID chuyến, tọa độ điểm đón và khóa nội bộ.
-7. Driver tìm tài xế sẵn sàng trong 10 km, sắp theo khoảng cách. Trong transaction, khóa bản ghi, kiểm tra lại trạng thái rồi đặt tài xế `BUSY` và lưu `currentRideId`.
+7. Driver tìm tài xế đã duyệt, đang sẵn sàng trong 10 km. Sau khi khóa bản ghi, Driver kiểm tra lại quyền nhận chuyến, vị trí và tình trạng rảnh rồi mới ghi `BUSY` và `currentRideId`.
 8. Ride nhận thông tin xe, lưu vào chuyến và đổi trạng thái `ASSIGNED`. Response trở về khách.
 9. Giao diện tài xế kiểm tra chuyến theo chu kỳ 3 giây nên thấy yêu cầu và có thể nhận chuyến.
 
@@ -147,13 +148,24 @@ Khi khách hủy hoặc tài xế hoàn thành, Ride cập nhật trạng thái 
 
 - Mật khẩu được băm BCrypt, không lưu plaintext.
 - User cấp JWT HMAC-SHA256, thời hạn 2 giờ. Bốn service kiểm tra chữ ký, issuer và thời hạn.
-- Vai trò `RIDER`/`DRIVER`; không có quyền ADMIN cho người tự đăng ký.
+- Khách và tài xế tự đăng ký. User Service tạo admin khi có `ADMIN_USERNAME` và `ADMIN_PASSWORD`. Biến `ADMIN_NAME` đặt tên hiển thị. Khởi động lại giữ tài khoản và mật khẩu đã băm.
 - JWT gửi trong `Authorization: Bearer ...`; mỗi API quan trọng còn kiểm tra ID chủ chuyến/tài xế.
 - API nội bộ cần `X-Internal-Key`. Next.js không chuyển đường `/internal/...` từ người dùng.
 - Logout chỉ xóa phiên phía trình duyệt; token đã bị sao chép vẫn còn giá trị đến hết hạn. Chưa có blacklist hay refresh token.
 - Cả bốn service dùng chung khóa HMAC trong bản học tập, nên ranh giới tin cậy còn rộng. Bản nâng cấp có thể dùng chữ ký bất đối xứng và quản lý khóa tốt hơn.
 
-Đừng nói “đã bảo mật tuyệt đối”. Đây là cơ chế xác thực và phân quyền cơ bản đã được kiểm thử; chưa có kiểm thử xâm nhập, rate limiting, quy trình xác minh tài xế thật hoặc giám sát production.
+| Vai trò | Thao tác chính |
+|---|---|
+| RIDER | Đặt, hủy và thanh toán chuyến của mình. |
+| DRIVER | Khai xe, vị trí và phục vụ chuyến đã gán. Bật sẵn sàng cần APPROVED. |
+| ADMIN | Duyệt hoặc từ chối hồ sơ, xem chuyến, lần thanh toán và nhật ký. |
+| SERVICE | Dùng khóa nội bộ để trao đổi dữ liệu cần cho ghép xe, tính tiền hoặc tra ngày đăng ký tài xế. |
+
+Ba cửa sổ demo dùng ba phiên riêng. Tài xế lưu hồ sơ PENDING, admin xác nhận duyệt, tài xế bật sẵn sàng rồi khách mới đặt. Cuối chuyến admin đối chiếu cước đã lưu, hai lần thử thanh toán và quyết định duyệt. Driver Service khóa cùng hàng tài xế khi duyệt hoặc giữ xe. Một quyết định và dòng nhật ký của nó cùng commit hoặc cùng rollback. Thu hồi lúc đang chạy vẫn cho hoàn thành chuyến và đưa tài xế về OFFLINE khi nhả xe.
+
+Phiên bản quản trị đã qua 13 kiểm thử JUnit. Trên từng môi trường H2 và Docker/MySQL, 61 kiểm tra API và 39 kiểm tra trình duyệt đều qua. [Điều kiện thử và kết quả](docs/KIEM_THU.md)
+
+Hồ sơ có trước khi nâng cấp tự thành APPROVED. Thời điểm duyệt cũ để trống vì hệ thống chưa từng ghi nhận quyết định của admin. Đây là duyệt hồ sơ trong bài demo. Danh tính, giấy phép và thông tin xe ngoài thực tế chưa được xác minh.
 
 ## 12. Phần điện toán đám mây ở đâu?
 

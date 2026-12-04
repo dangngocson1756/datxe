@@ -6,7 +6,7 @@ Frontend Next.js/TypeScript, backend Java 21/Spring Boot. Mỗi backend chạy b
 
 **Phạm vi demo**
 
-- **Tài khoản.** Khách và tài xế có hai lối đăng ký riêng. Sau khi tạo tài khoản, người dùng nhập lại mật khẩu để đăng nhập. Tài xế thêm thông tin xe và bật sẵn sàng trước khi nhận chuyến.
+- **Tài khoản.** Khách và tài xế đăng ký riêng rồi đăng nhập. Hồ sơ xe mới chờ quản trị viên duyệt. Tài xế đã duyệt chọn vị trí và bật sẵn sàng để nhận chuyến.
 - **Định vị mô phỏng.** Tài xế chọn điểm đứng, sau đó có thể cho xe di chuyển dọc lộ trình. Driver Service lưu tọa độ và thời điểm cập nhật. Khách xem vị trí trong lúc chuyến còn hoạt động. Web dùng các địa điểm mẫu hoặc điểm chọn trên bản đồ, không cần quyền vị trí thiết bị.
 - **Cước theo quãng đường.** Ride Service cộng chiều dài hai đoạn nối điểm đón, điểm rẽ và điểm đến của lộ trình mô phỏng. Hệ thống làm tròn quãng đường đến 0,01 km rồi nhân **8.000 đ/km**. Ví dụ 2,20 km có cước **17.600 đ**. Giá chốt khi đặt và giữ nguyên trong lịch sử. Số phút hiển thị chỉ là ước tính. Lộ trình này chưa có dữ liệu dẫn đường thực tế.
 - **Thanh toán mô phỏng.** Chỉ khách đã đặt mới có thể trả cước của chuyến đã hoàn thành. Payment lấy số tiền từ Ride, ghi từng lần thử cùng kết quả và thời điểm, cấp một biên nhận khi thành công và chống gửi trùng. Giao dịch được lưu trong database của Payment. Bản local không kết nối ngân hàng hoặc sandbox bên ngoài.
@@ -17,7 +17,7 @@ Nếu thầy yêu cầu tính cước theo đường bộ thực, dùng sandbox 
 
 Cài **JDK 21**, **Node.js 22**, **Python 3.10+**. JDK bao gồm trình biên dịch `javac`; chỉ cài Java Runtime sẽ không build được. Để lần đầu tải thư viện và ảnh bản đồ, máy cần Internet.
 
-Giải nén ZIP, mở thư mục `RideCloud_Nhom8` bằng VS Code. Mở terminal tại thư mục có `start_local.bat` và chạy:
+Mở thư mục `RideCloud_Nhom8` bằng VS Code. Với database mới, đặt hai biến admin theo mục 2 trước lần chạy đầu để có tài khoản duyệt tài xế. Mở terminal tại thư mục có `start_local.bat` và chạy các lệnh dưới đây.
 
 ```powershell
 java -version
@@ -47,13 +47,33 @@ python scripts/run_local.py --backend-only
 
 Sau đó ở terminal khác: `cd frontend`, `npm ci`, `npm run dev`.
 
-## 2. Tài khoản và demo một chuyến
+## 2. Tài khoản, quyền và demo ba cửa sổ
+
+| Vai trò | Quyền |
+|---|---|
+| `RIDER` | Đặt, theo dõi, hủy và thanh toán chuyến của mình khi đủ điều kiện. |
+| `DRIVER` | Khai xe và vị trí. Sau khi được duyệt có thể bật sẵn sàng, nhận và hoàn thành chuyến được gán. |
+| `ADMIN` | Duyệt hoặc từ chối hồ sơ có lý do, xem chuyến, từng lần thanh toán và 50 dòng nhật ký gần nhất. |
+| `SERVICE` | Gọi API nội bộ bằng `X-Internal-Key`. Đây là danh tính giữa backend. |
+
+**Cấu hình admin.** Với Docker, chạy `python scripts/setup_env.py`, mở tệp `.env` riêng của máy và thêm `ADMIN_USERNAME`, `ADMIN_PASSWORD` cùng `ADMIN_NAME` nếu muốn đặt tên hiển thị. Mẫu tên biến ở [.env.example](.env.example). Tên đăng nhập gồm 3–30 chữ, số hoặc dấu gạch dưới. Mật khẩu riêng cần ít nhất 8 ký tự và tối đa 72 byte UTF-8. Dùng hai biến để tạo admin lần đầu. Nếu bỏ trống cả hai, User Service bỏ qua bước tạo. Tên trùng tài khoản khách hoặc tài xế cần đổi sang tên khác.
+
+Với **H2 local**, đặt biến ngay trong terminal chạy ứng dụng. PowerShell sẽ ẩn mật khẩu khi nhập.
+
+```powershell
+$env:ADMIN_USERNAME = "admin_nhom8"
+$env:ADMIN_PASSWORD = [Net.NetworkCredential]::new("", (Read-Host "Mật khẩu admin" -AsSecureString)).Password
+python scripts/run_local.py
+```
+
+User Service chỉ băm và lưu mật khẩu khi tạo tài khoản. Khởi động lại hoặc đổi giá trị biến môi trường vẫn giữ mật khẩu đã lưu. Bật một bản mới trên database trống cần ít nhất một admin để duyệt tài xế.
 
 1. Mở [RideCloud](http://localhost:3000) ở cửa sổ thường. Bấm **Đăng ký khách hàng**, tạo tài khoản bằng tên thử rồi đăng nhập.
 2. Mở cùng địa chỉ ở cửa sổ ẩn danh. Chọn **Đăng ký tài xế**, tạo tài khoản khác rồi đăng nhập. Nhập tên xe và biển số mẫu, bấm **Lưu hồ sơ xe**.
-3. Tài xế chọn **Vị trí đón khách mô phỏng → PTIT · Man Thiện** và bật **Sẵn sàng nhận chuyến**. Ở cửa sổ khách, chọn điểm đón **PTIT · Man Thiện**, điểm đến **Landmark 81**, mở **Xem cách tính giá** rồi đặt. Ride ghép tài xế rảnh gần điểm đón nhất.
+3. Mở cửa sổ thứ ba bằng hồ sơ trình duyệt khác. Admin đăng nhập cùng biểu mẫu, mở **Tài xế chờ duyệt**, tìm tên đăng nhập và biển số, bấm **Duyệt → Xác nhận duyệt**. Cửa sổ tài xế tự cập nhật. Tài xế chọn **PTIT · Man Thiện** và bật **Sẵn sàng nhận chuyến**. Khách chọn điểm đón đó và **Landmark 81**, xem giá rồi đặt.
 4. Tài xế chọn **Nhận chuyến → Bắt đầu chuyến → Chạy lộ trình giả lập**. Khách có thể quan sát xe di chuyển. Khi xe đến nơi, tài xế bấm **Hoàn thành chuyến**.
 5. Khách mở **Thanh toán thử nghiệm**, thử kết quả thất bại, rồi mở lại để xác nhận thành công. Vào **Chuyến của tôi → Chi tiết** để xem cước, từng lần thử và biên nhận. Đăng xuất rồi đăng nhập lại để đối chiếu.
+6. Admin đối chiếu mã chuyến ở các tab **Chuyến đi** và **Thanh toán**, rồi mở **Nhật ký** xem người duyệt và thời điểm. Trong tab tài xế, lọc **Đã duyệt** để thu hồi có lý do, hoặc **Đã từ chối** để duyệt lại.
 
 Các tài khoản mẫu có sẵn vẫn đăng nhập qua biểu mẫu bình thường, với mật khẩu công khai dành cho demo **`Demo@12345`**.
 
@@ -74,6 +94,7 @@ Cần Docker Engine hoặc Docker Desktop đang chạy, lệnh `docker compose` 
 
 ```powershell
 python scripts/setup_env.py
+# Đặt biến admin trong .env trước lần khởi động dùng quản trị.
 docker compose config --quiet
 docker compose --parallel 1 build
 docker compose up -d --wait --wait-timeout 600
@@ -92,7 +113,7 @@ Mở **http://localhost:3000** khi các container đã healthy. Xem lỗi bằng
 |---|---:|---|
 | Next.js | 3000 | Giao diện và proxy API cùng miền |
 | User Service | 8081 | Đăng ký, đăng nhập, JWT, hồ sơ |
-| Driver Service | 8082 | Hồ sơ xe, sẵn sàng, vị trí, giữ/nhả tài xế |
+| Driver Service | 8082 | Hồ sơ xe, duyệt, nhật ký admin, vị trí, giữ/nhả tài xế |
 | Ride Service | 8083 | Báo giá, đặt chuyến, trạng thái, điều phối |
 | Payment Service | 8084 | Giao dịch mô phỏng, biên nhận, chống trùng |
 
@@ -103,6 +124,7 @@ Trong Docker, backend và MySQL chỉ mở trong mạng container; máy chủ ch
 | `backend/*-service/src/main/java/...` | Controller, service, entity, repository của mỗi dịch vụ |
 | `backend/common/` | Xác thực, DTO giao tiếp, HTTP client, công thức địa lý dùng chung |
 | `frontend/app/page.tsx` | Phiên đăng nhập, chuyến đang chọn và thao tác của khách/tài xế |
+| `frontend/components/AdminScreen.tsx` | Bốn tab quản trị, lọc hồ sơ và xác nhận quyết định |
 | `frontend/components/LoginScreen.tsx`, `RideHistory.tsx`, `PaymentSummary.tsx` | Đăng nhập, lịch sử và trạng thái thanh toán của từng chuyến |
 | `frontend/components/TripMap.tsx` | Bản đồ, điểm đón/đến, marker tài xế |
 | `frontend/app/api/[...path]/route.ts` | Proxy API qua một cổng |
@@ -112,9 +134,9 @@ Trong Docker, backend và MySQL chỉ mở trong mạng container; máy chủ ch
 
 ## 5. Kiểm thử và tài liệu báo cáo
 
-Phiên bản đăng ký hai vai trò và tính cước theo quãng đường đã qua **5/5 kiểm thử JUnit, 47/47 kiểm tra API trên H2 và 30/30 kiểm tra trình duyệt trên H2**. Hai cửa sổ Chrome dùng hai tài khoản vừa đăng ký, đi trọn chuyến PTIT · Man Thiện → Landmark 81. Quãng đường mô phỏng **12,96 km**, cước **103.680 đ**. Lịch sử có cả lần thất bại lẫn lần thành công. Bộ kiểm thử cũng ngắt đường đọc Payment, chuyển tài khoản, hủy chuyến, mở lại biên nhận khi phản hồi đặt xe đến muộn và kiểm tra giao diện rộng 390 px. Bản production Next.js và TypeScript đều build thành công.
+**13/13 JUnit** đã qua. Bộ API qua **61/61 trên H2 và 61/61 trên Docker/MySQL**. Ba phiên Chrome khách, tài xế và admin qua **39/39 trên H2 và 39/39 trên Docker/MySQL**. Next.js production và TypeScript build thành công. Tuyến PTIT · Man Thiện → Landmark 81 dài **12,96 km**, cước **103.680 đ**. Lịch sử ghi lần thanh toán thất bại rồi thành công, cả hai xuất hiện ở tab quản trị. [Nhật ký và lệnh kiểm thử](docs/KIEM_THU.md)
 
-Trên Docker/MySQL, cả 30 kiểm tra giao diện đều qua. Sau khi dừng và khởi động lại cả sáu container, cùng tài khoản vẫn xem được cước, từng lần thanh toán và biên nhận. Hai chuyến theo biểu cước cũ vẫn giữ nguyên 22.000 đ mỗi chuyến. [Nhật ký và lệnh kiểm thử](docs/KIEM_THU.md)
+Khi nâng cấp volume MySQL đang dùng, **6/6 tài xế cũ** có trạng thái APPROVED. Hai chuyến có cước cũ **22.000 đ** vẫn giữ đúng số tiền và biên nhận. Tài xế tạo hồ sơ mới bắt đầu ở PENDING, kể cả xe mẫu khi khởi tạo database trống. Sau khi dừng và mở lại đủ sáu container, dữ liệu của bảy bảng khớp trước và sau, gồm cả biên nhận và nhật ký quản trị. [Hiện trạng và dữ liệu đã đối chiếu](docs/TONG_HOP_HIEN_TRANG.md)
 
 - [Giải thích từ cơ bản đến luồng code](docs/GIAI_THICH_DE_BAO_CAO.md).
 - [Kịch bản demo và câu hỏi thầy có thể hỏi](docs/DEMO_VA_CAU_HOI.md).
@@ -132,7 +154,7 @@ Không có Redis, Kafka, Kubernetes, ứng dụng điện thoại native hoặc 
 | Không thấy `java`, `javac`, `node`, `python` | Cài đúng công cụ, mở terminal mới và kiểm tra PATH |
 | Cổng đang được dùng | Tắt lần chạy cũ bằng Ctrl+C; không mở hai runner local cùng lúc |
 | Service không khởi động | Xem `data/logs/user.log`, `driver.log`, `ride.log`, `payment.log` |
-| Không có tài xế quanh PTIT | Kiểm tra hồ sơ xe, chọn PTIT làm vị trí mô phỏng và bật sẵn sàng ở cửa sổ tài xế |
+| Không có tài xế quanh PTIT | Kiểm tra hồ sơ đã duyệt, chọn PTIT làm vị trí mô phỏng và bật sẵn sàng ở cửa sổ tài xế |
 | Khách thấy tài xế khác với cửa sổ đang đăng nhập | Kiểm tra tên và biển số xe được phân. Muốn demo với tài xế vừa đăng ký, chọn cùng địa điểm cho vị trí xe và điểm đón trước khi đặt |
 | Bản đồ nền xám | Kiểm tra Internet/khả năng truy cập tile.openstreetmap.org; dịch vụ bản đồ ngoài có thể bị chặn |
 | Chưa hiện trạng thái mới | Chờ khoảng 3 giây hoặc bấm làm mới; đây là polling qua HTTP |

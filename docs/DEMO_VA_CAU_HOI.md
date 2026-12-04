@@ -2,28 +2,30 @@
 
 ## Kịch bản 6–8 phút
 
-Mở khách ở cửa sổ thường và tài xế ở cửa sổ ẩn danh. Đăng ký cả hai bằng dữ liệu mẫu rồi đăng nhập. Tài xế thêm tên xe, biển số mẫu, chọn **PTIT · Man Thiện** và bật sẵn sàng. Khách chọn cùng điểm đón và điểm đến **Landmark 81**.
+Mở ba phiên trình duyệt riêng cho khách, tài xế và admin. User Service khởi tạo tài khoản quản trị từ `ADMIN_USERNAME` và `ADMIN_PASSWORD`. Đăng ký khách và tài xế bằng dữ liệu mẫu. Tài xế lưu xe và biển số, thấy **Hồ sơ đang chờ admin duyệt**. Dùng username và biển số để chọn đúng hồ sơ khi demo. [Hướng dẫn cấu hình](../README.md)
 
 | Thời gian dự kiến | Thao tác | Nội dung giải thích |
 |---|---|---|
-| 0:00–0:45 | Mở sơ đồ kiến trúc | Bốn microservice, dữ liệu riêng, giao tiếp REST, frontend làm proxy |
-| 0:45–1:15 | Đăng nhập khách | User Service xác thực, cấp JWT; frontend gửi token khi gọi API |
-| 1:15–2:00 | Chọn hai điểm, mở cách tính giá | Ride cộng chiều dài hai đoạn của lộ trình mẫu rồi nhân 8.000 đ/km |
+| 0:00–0:45 | Tài xế đăng ký, đăng nhập, khai hồ sơ xe | Hồ sơ chờ duyệt. Nút sẵn sàng đang khóa |
+| 0:45–1:15 | Admin đăng nhập, chọn hồ sơ, bấm Duyệt rồi Xác nhận duyệt | Driver ghi quyết định và nhật ký trong một giao dịch. Tài xế chọn PTIT · Man Thiện rồi bật sẵn sàng |
+| 1:15–2:00 | Khách đăng ký, đăng nhập, chọn PTIT · Man Thiện → Landmark 81 | Mở cách tính giá, 12,96 km × 8.000 đ/km = 103.680 đ |
 | 2:00–2:45 | Bấm đặt xe | Ride gọi Driver giữ tài xế gần nhất còn sẵn sàng |
 | 2:45–3:45 | Cửa sổ tài xế nhận và bắt đầu | Backend kiểm tra đúng tài xế và thứ tự trạng thái |
-| 3:45–4:30 | Chạy lộ trình giả lập | DEMO gửi tọa độ thật qua API; giá trị là mô phỏng, khách polling mỗi 3 giây |
+| 3:45–4:30 | Chạy lộ trình giả lập | Driver Service lưu tọa độ mô phỏng. Cửa sổ khách đọc vị trí qua API khoảng 3 giây một lần |
 | 4:30–5:15 | Hoàn thành, thử thanh toán thất bại | Payment kiểm tra chuyến đã hoàn thành và lấy giá từ Ride |
 | 5:15–5:45 | Thử lại thành công | Có biên nhận DEMO, một payment/chuyến, không chuyển tiền thật |
-| 5:45–6:30 | Xem lịch sử và 4 service | Dữ liệu được lưu; health cho biết từng backend còn phản hồi |
-| 6:30–8:00 | Nếu đã lên VM: mở console/terminal | Cho xem `docker compose ps`, log, URL/SSH tunnel và volume dữ liệu |
+| 5:45–6:30 | Khách xem lịch sử. Admin mở Chuyến đi và Thanh toán | Đối chiếu cước, hai lần thử, cùng mã chuyến và biên nhận |
+| 6:30–8:00 | Admin mở Nhật ký. Kiểm tra lại lịch sử sau khi restart | Quyết định duyệt có người thực hiện và thời điểm, dữ liệu lưu trên volume |
 
 Chỉ trình bày mục cloud khi nhóm đã làm thật. Ảnh trong gói `screenshots/` là từ kiểm thử local, không phải minh chứng VM Google Cloud/Azure.
 
 ## Demo lỗi có kiểm soát — sau khi luồng chính đã chạy tốt
 
-Dùng Compose: khi một chuyến đang IN_PROGRESS, `docker compose stop driver-service`. Cửa sổ tài xế vẫn có thể yêu cầu hoàn thành vì nút gọi Ride Service. Khách sẽ thấy chuyến kết thúc và thông báo chờ đồng bộ. Sau đó `docker compose start driver-service`, đợi health và tác vụ thử lại; cờ đồng bộ biến mất, tài xế trở lại AVAILABLE.
+Khi một chuyến đang IN_PROGRESS, có thể chọn **Đã duyệt → Thu hồi**, nhập lý do và xác nhận. Tài xế thấy lý do, vẫn tiếp tục chuyến và về OFFLINE khi hoàn thành. Admin có thể lọc **Đã từ chối** để duyệt lại. Tài xế bật sẵn sàng khi muốn nhận chuyến mới.
 
-Đây là tình huống đã kiểm tra tự động với tiến trình Java local; nhóm cần tự diễn tập trên Compose trước khi biểu diễn với thầy. Đừng tắt cả VM hoặc MySQL trong demo này.
+Để minh họa gián đoạn Driver, dùng `docker compose stop driver-service` khi một chuyến đang IN_PROGRESS. Ride vẫn ghi hoàn thành và chờ đồng bộ. Sau `docker compose start driver-service`, tác vụ thử lại nhả xe. Tài xế đã duyệt trở về AVAILABLE, tài xế đã bị thu hồi về OFFLINE.
+
+Ca ngắt Driver, hoàn thành chuyến và nhả xe sau phục hồi đã qua trong bộ API trên H2 và Docker/MySQL. Kịch bản ba phiên Chrome đã qua 39/39 ở từng môi trường. [Kết quả kiểm thử](KIEM_THU.md)
 
 ## Câu hỏi và cách trả lời dựa trên code
 

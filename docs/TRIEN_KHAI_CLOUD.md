@@ -55,6 +55,7 @@ unzip RideCloud_Nhom8.zip
 cd RideCloud_Nhom8
 python3 scripts/setup_env.py
 chmod 600 .env
+# Bổ sung ADMIN_USERNAME và ADMIN_PASSWORD riêng của môi trường vào .env.
 sudo docker compose config --quiet
 sudo docker compose --parallel 1 build
 sudo docker compose up -d --wait --wait-timeout 600
@@ -74,9 +75,9 @@ ssh -i PATH_TO_SSH_KEY -L 3000:127.0.0.1:3000 USER@VM_IP
 
 Mở `http://localhost:3000` trên máy cá nhân. URL này chuyển request qua tunnel tới app **thực chạy trên VM**, không phải app local. Tắt app local trước để không trùng cổng 3000. Nếu SSH theo phương thức khác (ví dụ gcloud), dùng tùy chọn port forwarding tương ứng.
 
-Cách này giúp demo riêng mà không công khai tài khoản mẫu. Nó cần kết nối SSH hoạt động và không tạo một URL cho mọi người truy cập.
+Cách này giúp demo riêng qua kết nối SSH. Để duyệt hồ sơ tài xế mới, đặt biến admin trước khi chạy User Service.
 
-Thực hiện luồng khách → tài xế → hoàn thành → trả tiền thử. Sau đó restart các container và xem lịch sử còn lưu. Chụp `docker compose ps` và log trong SSH làm bằng chứng.
+Mở ba phiên khách, tài xế và admin. Duyệt hồ sơ rồi chạy chuyến hoàn chỉnh, thử thanh toán và đối chiếu lịch sử sau khi restart. Cấu hình `compose.cloud.yml` yêu cầu `DOMAIN`, `ADMIN_USERNAME` và `ADMIN_PASSWORD`.
 
 ## 4. Khi cần URL HTTPS cho thầy truy cập
 
