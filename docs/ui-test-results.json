@@ -1,13 +1,17 @@
 {
-  "passed": 30,
+  "passed": 39,
   "failed": 0,
   "checks": [
     "Trang đăng nhập có lối đăng ký riêng cho khách và tài xế",
+    "Hồ sơ mới hiện PENDING, tài xế chưa thể bật sẵn sàng",
+    "Màn hình admin có bốn tab, trạng thái đang tải, lỗi kết nối và thử lại thành công",
+    "Admin xác nhận duyệt đúng hồ sơ và cửa sổ tài xế tự mở nút sẵn sàng",
+    "Tài xế tự đăng ký, đăng nhập, lưu hồ sơ xe, chọn vị trí mẫu và bật sẵn sàng",
     "Khách tự đăng ký, đăng nhập riêng rồi mới xem báo giá và đặt xe",
     "Tải được ảnh nền OpenStreetMap qua mạng",
     "Giao diện chặn điểm đến trùng điểm đón",
     "Chọn điểm đến bằng cách bấm bản đồ",
-    "Tài xế tự đăng ký, đăng nhập, lưu hồ sơ xe, chọn vị trí mẫu và bật sẵn sàng",
+    "Proxy bảo vệ đủ sáu API admin khi thiếu JWT và khi khách hoặc tài xế đăng nhập",
     "Khách xem số km, đơn giá và tổng tiền đúng công thức trước khi đặt",
     "Đặt chuyến thành công và hiển thị tài xế được phân",
     "Tài xế nhận chuyến; trình duyệt khách tự cập nhật trạng thái",
@@ -22,6 +26,9 @@
     "Hiển thị giao dịch mô phỏng thất bại",
     "Thử lại thanh toán thành công và hiển thị biên nhận",
     "Chi tiết giao dịch giữ cả hai lần thử cùng thời điểm và một biên nhận",
+    "Admin lọc chuyến, thấy trạng thái trống và đúng quãng đường, cước đã chốt",
+    "Admin xem hai lần thanh toán thất bại rồi thành công, cùng một biên nhận",
+    "Nhật ký quản trị hiển thị quyết định duyệt, vừa màn hình điện thoại 390 px",
     "Mất kết nối sau SUCCESS ẩn biên nhận cũ, phục hồi hiện lại đúng biên nhận",
     "Lịch sử hiển thị chuyến đã hoàn thành",
     "Màn hình hệ thống xác nhận cả bốn service hoạt động",
@@ -29,8 +36,10 @@
     "Phản hồi đặt chuyến đến muộn vẫn giữ biên nhận cũ mà khách đang xem",
     "Xem lại biên nhận chuyến cũ trong lúc có chuyến mới rồi quay về đúng chuyến hiện tại",
     "Hủy trước khi bắt đầu và trở lại màn hình đặt xe",
+    "Thu hồi cần lý do, tài xế vẫn hoàn tất chuyến rồi về OFFLINE, nhật ký giữ lý do",
     "Đổi từ chuyến đã trả sang chuyến chưa trả; phản hồi cũ đến muộn không ghi đè",
     "Chuyển tài khoản trong lúc Payment đang trả lời; lịch sử tài khoản mới trống và riêng biệt",
+    "Bốn yêu cầu duyệt lại đồng thời chỉ thêm một quyết định và giữ tài xế ở OFFLINE",
     "Không có lỗi JavaScript pageerror trong luồng kiểm thử"
   ],
   "viewport": [
@@ -39,11 +48,11 @@
   ],
   "browser": "158.0.8127.89",
   "sample": {
-    "rider": "khach_ui_14c35b53",
-    "rideId": "db1b5156-c41a-463d-8f3d-5780f793bb97",
+    "rider": "khach_ui_566bebab",
+    "rideId": "c2147d27-f540-42fb-965d-0f1848868ab8",
     "km": 12.96,
     "fareVnd": 103680,
-    "receipt": "DEMO-D3A44E7D48B44BD69A15868A3AE1514F"
+    "receipt": "DEMO-37685A86974442B3BEF2094344B2F0FA"
   },
-  "note": "Two independent browser contexts, newly registered test accounts, simulated location and payment."
+  "note": "Three independent browser contexts: rider, driver and admin. Simulated location and payment."
 }
