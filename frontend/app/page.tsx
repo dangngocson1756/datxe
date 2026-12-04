@@ -7,6 +7,7 @@ import LoginScreen from "@/components/LoginScreen";
 import RideHistory from "@/components/RideHistory";
 import PaymentSummary from "@/components/PaymentSummary";
 import { poll } from "@/lib/poll";
+import { demoJourney } from "@/lib/demo-route";
 import {
   ArrowRight,
   CarFront,
@@ -18,7 +19,6 @@ import {
   Compass,
   History,
   LoaderCircle,
-  LocateFixed,
   LogOut,
   MapPin,
   Navigation,
@@ -116,7 +116,16 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
   const rideRevision = useRef(0);
   const isDriver = session.user.role === "DRIVER";
   const focus = selectRide(rides, selectedId, newBooking);
-  const active = focus && activeStates.includes(focus.status) ? focus : undefined;
+  const active = rides.find((ride) => activeStates.includes(ride.status));
+  const focusIsActive = !!focus && activeStates.includes(focus.status);
+
+  useEffect(() => {
+    setSimulating(false);
+    return () => {
+      if (simTimer.current) clearInterval(simTimer.current);
+      simTimer.current = null;
+    };
+  }, [active?.id, active?.status]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -168,7 +177,7 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
 
   useEffect(() => poll(loadHealth, 15000), [loadHealth]);
   useEffect(() => poll(refresh, 3000), [refresh]);
-  const trackedRideId = focus?.driverId ? focus.id : undefined;
+  const trackedRideId = focusIsActive && focus?.driverId ? focus.id : undefined;
   useEffect(() => {
     setTracked(null);
     if (!trackedRideId) return;
@@ -234,6 +243,8 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
   }
   async function book() {
     await run("booking", async () => {
+      setSelectedId(null);
+      setNewBooking(true);
       bookingKey.current ??= crypto.randomUUID();
       try {
         const r = await api<Ride>("rides", session.token, {
@@ -247,7 +258,8 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
             "Yêu cầu trước đã kết thúc. Bạn có thể đặt lại chuyến.",
           );
         }
-        setSelectedId(r.id);
+        // Khách có thể đang xem một chuyến khác khi phản hồi đặt xe về đến.
+        setSelectedId((selected) => selected ?? r.id);
         setNewBooking(false);
         setNotice("Đã gửi yêu cầu. Tài xế sẽ xác nhận nhận chuyến.");
         await refresh();
@@ -270,56 +282,22 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
       simTimer.current = null;
       setSimulating(false);
       if (a === "cancel") {
-        setSelectedId(null);
+        setSelectedId((selected) => selected === r.id ? null : selected);
         setNewBooking(true);
         bookingKey.current = null;
       }
       await refresh();
     });
   }
-  async function location(lat: number, lng: number, source = "DEMO") {
+  async function location(lat: number, lng: number) {
     const signal = lifetime.current?.signal;
     if (signal?.aborted) return;
     setOwn(
       await api<Driver>("drivers/me/location", session.token, {
         method: "PUT",
-        body: { lat, lng, source },
+        body: { lat, lng, source: "DEMO" },
         signal,
       }),
-    );
-  }
-  function gps() {
-    if (!navigator.geolocation) {
-      setError("Trình duyệt chưa hỗ trợ định vị.");
-      return;
-    }
-    setBusy("gps");
-    navigator.geolocation.getCurrentPosition(
-      async (p) => {
-        if (lifetime.current?.signal.aborted) return;
-        try {
-          if (isDriver)
-            await location(p.coords.latitude, p.coords.longitude, "GPS");
-          else
-            setPickup({
-              label: "Vị trí hiện tại của tôi",
-              lat: p.coords.latitude,
-              lng: p.coords.longitude,
-            });
-          setNotice("Đã cập nhật tọa độ từ trình duyệt.");
-        } catch (e) {
-          setError((e as Error).message);
-        } finally {
-          setBusy("");
-        }
-      },
-      () => {
-        setError(
-          "Chưa lấy được vị trí. Hãy cấp quyền định vị và dùng HTTPS hoặc localhost.",
-        );
-        setBusy("");
-      },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 },
     );
   }
   function simulate() {
@@ -332,33 +310,28 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
     }
     let step = 0,
       inFlight = false;
-    const from = { lat: own.lat, lng: own.lng };
-    const to =
-      active.status === "IN_PROGRESS"
-        ? { lat: active.dropoffLat, lng: active.dropoffLng }
-        : { lat: active.pickupLat, lng: active.pickupLng };
+    const positionAt = demoJourney(own, active);
     setSimulating(true);
-    simTimer.current = setInterval(async () => {
+    const timer = setInterval(async () => {
       if (inFlight) return;
       inFlight = true;
       step++;
       try {
-        await location(
-          from.lat + ((to.lat - from.lat) * step) / 20,
-          from.lng + ((to.lng - from.lng) * step) / 20,
-        );
+        const point = positionAt(step / 20);
+        await location(point.lat, point.lng);
       } catch (e) {
         setError((e as Error).message);
         step = 20;
       } finally {
         inFlight = false;
       }
-      if (step >= 20 && simTimer.current) {
+      if (step >= 20 && simTimer.current === timer) {
         clearInterval(simTimer.current);
         simTimer.current = null;
         setSimulating(false);
       }
     }, 700);
+    simTimer.current = timer;
   }
   const mapPickup = focus
       ? { label: focus.pickupLabel, lat: focus.pickupLat, lng: focus.pickupLng }
@@ -371,11 +344,11 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
         }
       : dropoff;
   const mapDrivers = isDriver
-    ? own
+    ? own && (!focus || focusIsActive)
       ? [own]
       : []
     : focus
-      ? tracked
+      ? tracked && focusIsActive && tracked.id === focus.driverId
         ? [tracked]
         : []
       : nearby;
@@ -389,7 +362,10 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
         <nav aria-label="Điều hướng chính">
           <button
             className={view === "book" ? "nav-item active" : "nav-item"}
-            onClick={() => setView("book")}
+            onClick={() => {
+              setSelectedId(null);
+              setView("book");
+            }}
           >
             <Compass size={20} />
             {isDriver ? "Nhận chuyến" : "Đặt chuyến"}
@@ -552,10 +528,9 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
                 <h3>Phạm vi bản demo</h3>
                 <p>
                   Mỗi dịch vụ sở hữu dữ liệu riêng và giao tiếp qua REST API.
-                  Bản đồ sử dụng OpenStreetMap; đường nối A–B chỉ minh họa. Cước
-                  phí dùng khoảng cách Haversine × 1,25 và thời gian ước tính.
-                  Thanh toán luôn là mô phỏng, không gửi giao dịch đến ngân
-                  hàng.
+                  Cước được tính theo chiều dài lộ trình mô phỏng từ điểm đón đến điểm đến.
+                  Vị trí xe do tài xế cập nhật trong bản demo. Payment lưu kết quả từng lần
+                  thanh toán và biên nhận thành công.
                 </p>
                 <button className="secondary" onClick={() => void loadHealth()}>
                   <RefreshCw size={16} /> Kiểm tra lại kết nối
@@ -628,19 +603,24 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
                             <small>
                               {own.locationSource === "GPS"
                                 ? "Vị trí từ trình duyệt"
-                                : "Vị trí giả lập"}{" "}
+                                : "Vị trí mô phỏng"}{" "}
                               · {when(own.locationUpdatedAt)}
                             </small>
                           </span>
                         </div>
-                        <button
-                          className="secondary wide"
-                          disabled={!!busy}
-                          onClick={gps}
-                        >
-                          <LocateFixed size={16} /> Cập nhật GPS của tôi
-                        </button>
-                        {active && (
+                        {own.status !== "BUSY" && (
+                          <label>Vị trí đón khách mô phỏng
+                            <select disabled={!!busy} value={places.findIndex(p => p.lat === own.lat && p.lng === own.lng)}
+                              onChange={(e) => {
+                                const place = places[Number(e.target.value)];
+                                if (place) void run("location", () => location(place.lat, place.lng));
+                              }}>
+                              <option value={-1} disabled>Vị trí đã cập nhật</option>
+                              {places.map((p, i) => <option key={p.label} value={i}>{p.label}</option>)}
+                            </select>
+                          </label>
+                        )}
+                        {focusIsActive && (
                           <button
                             className="text-button wide"
                             onClick={simulate}
@@ -753,14 +733,6 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
                         </select>
                       </label>
                     </div>
-                    <button
-                      className="text-button gps-button"
-                      disabled={!!busy}
-                      onClick={gps}
-                    >
-                      <LocateFixed size={15} /> Dùng vị trí hiện tại làm điểm
-                      đón
-                    </button>
                     <div className="vehicle-choice">
                       <div className="vehicle-illustration">
                         <CarFront size={36} />
@@ -793,20 +765,12 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
                         <details className="fare-details">
                           <summary>Xem cách tính giá</summary>
                           <div>
-                            <span>Phí mở cửa</span>
-                            <b>{money(quote.baseFare)}</b>
-                          </div>
-                          <div>
-                            <span>Quãng đường · 8.000 đ/km</span>
-                            <b>{money(quote.distanceFare)}</b>
-                          </div>
-                          <div>
-                            <span>Thời gian · 500 đ/phút</span>
-                            <b>{money(quote.timeFare)}</b>
+                            <span>{quote.distanceKm.toLocaleString("vi-VN")} km × {money(quote.ratePerKm)}/km</span>
+                            <b>{money(quote.totalVnd)}</b>
                           </div>
                           <p>
-                            Tổng làm tròn đến 1.000 đ. Quãng đường và thời gian
-                            là ước tính; cước được chốt khi đặt chuyến.
+                            Quãng đường là chiều dài lộ trình mô phỏng trên bản đồ.
+                            Giá được chốt khi đặt. Thời gian chỉ để tham khảo.
                           </p>
                         </details>
                       </>
@@ -862,6 +826,9 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
                       </span>
                       <strong>{money(focus.fareVnd)}</strong>
                     </div>
+                    <p className="subtle">{focus.ratePerKm == null
+                      ? "Cước đã chốt theo biểu giá lúc đặt chuyến."
+                      : `Cước đã chốt theo quãng đường · ${money(focus.ratePerKm)}/km`}</p>
                     {focus.driverId && (
                       <div className="assigned-driver">
                         <div className="driver-avatar">
@@ -874,11 +841,11 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
                           <p>
                             {focus.vehicle} · {focus.plate}
                           </p>
-                          {!isDriver && (
+                          {!isDriver && focusIsActive && (
                             <small>
                               {!tracked ? "Đang lấy vị trí tài xế" : tracked.locationSource === "GPS"
                                 ? "Vị trí trình duyệt"
-                                : "Tài xế mẫu · vị trí giả lập"}
+                                : "Vị trí tài xế mô phỏng"}
                             </small>
                           )}
                         </div>
@@ -987,7 +954,7 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
                               bookingKey.current = null;
                             }}
                           >
-                            Đặt chuyến khác <ArrowRight size={15} />
+                            {active ? "Quay về chuyến đang hoạt động" : "Đặt chuyến khác"} <ArrowRight size={15} />
                           </button>
                         )}
                       </PaymentSummary>
@@ -1029,6 +996,10 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
                   <TripMap
                     pickup={mapPickup}
                     dropoff={mapDrop}
+                    viaLat={(focus ?? quote)?.viaLat}
+                    viaLng={(focus ?? quote)?.viaLng}
+                    drawRoute={!!focus || !!quote}
+                    showStops={!isDriver || !!focus}
                     drivers={mapDrivers}
                     onPick={
                       !focus && !isDriver
@@ -1050,8 +1021,9 @@ function Workspace({ session, logout }: { session: Session; logout: (message?: s
                   />
                   <div className="map-footer">
                     <span>
-                      <i className="legend-line" /> Đường nối minh họa, không
-                      phải lộ trình đường bộ
+                      {!isDriver || focus ? <><i className="legend-line" /> {focus && focus.ratePerKm == null
+                        ? "Đường nối minh họa của chuyến cũ" : "Lộ trình mô phỏng của chuyến"}</>
+                        : "Vị trí nhận chuyến mô phỏng"}
                     </span>
                     {!focus && !isDriver && (
                       <div className="map-select">

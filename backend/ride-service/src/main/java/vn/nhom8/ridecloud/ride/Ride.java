@@ -42,6 +42,10 @@ public class Ride {
   public double dropoffLat;
   public double dropoffLng;
   public double distanceKm;
+  // Các chuyến được đặt trước khi đổi biểu cước giữ nguyên số tiền và không có điểm rẽ.
+  public Double viaLat;
+  public Double viaLng;
+  public Long ratePerKm;
   public int durationMinutes;
   public long fareVnd;
 

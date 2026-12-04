@@ -1,11 +1,12 @@
-// Chạy trên database kiểm thử trống, không dùng tài khoản/dữ liệu cá nhân.
+// Mỗi lần chạy tạo tài khoản và chuyến riêng bằng dữ liệu hư cấu.
 const { chromium } = require("playwright");
 const fs = require("node:fs");
 const path = require("node:path");
 const assert = require("node:assert/strict");
 
 const root = path.resolve(__dirname, "../..");
-const output = path.join(root, "docs/screenshots");
+const artifacts = process.env.TEST_ARTIFACT_DIR || path.join(root, "docs");
+const output = path.join(artifacts, "screenshots");
 const base = process.env.TEST_URL || "http://127.0.0.1:3300";
 const checks = [],
   errors = [];
@@ -17,6 +18,30 @@ const visible = (loc) => loc.waitFor({ state: "visible", timeout: 20000 });
 const payButton = (page) => page.getByRole("button", { name: "Thanh toán thử nghiệm", exact: true });
 const historyButton = (page) => page.getByRole("button", { name: /Chuyến của tôi/ });
 const paymentSummary = (page) => page.locator(".payment-summary");
+const suffix = require("node:crypto").randomUUID().slice(0, 8);
+const riderName = "khach_ui_" + suffix;
+const driverName = "taixe_ui_" + suffix;
+const testPassword = "UiDemo@12345";
+
+async function signIn(page, username) {
+  await page.getByLabel("Tên đăng nhập", { exact: true }).fill(username);
+  await page.getByLabel("Mật khẩu", { exact: true }).fill(testPassword);
+  await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
+}
+
+async function registerAndSignIn(page, username, role) {
+  const isDriver = role === "DRIVER";
+  await page.getByRole("button", { name: isDriver ? "Đăng ký tài xế" : "Đăng ký khách hàng", exact: true }).click();
+  await page.getByLabel("Họ và tên", { exact: true }).fill(isDriver ? "Tài xế kiểm thử" : "Khách kiểm thử");
+  await page.getByLabel("Tên đăng nhập", { exact: true }).fill(username);
+  await page.getByLabel("Mật khẩu", { exact: true }).fill(testPassword);
+  await page.getByRole("button", { name: "Tạo tài khoản", exact: true }).click();
+  await visible(page.getByText(/Đã tạo tài khoản/));
+  assert.equal(await page.evaluate(() => sessionStorage.getItem("ridecloud-session")), null);
+  assert.equal(await page.getByLabel("Tên đăng nhập", { exact: true }).inputValue(), username);
+  assert.equal(await page.getByLabel("Mật khẩu", { exact: true }).inputValue(), "");
+  await signIn(page, username);
+}
 
 async function assertPaymentBlocked(page) {
   const button = payButton(page);
@@ -29,13 +54,15 @@ async function selectHistoryRide(page, id) {
   await page.getByRole("button", { name: "Xem chuyến " + id, exact: true }).click();
 }
 
-// Giữ một lần đọc Payment để kiểm tra giao diện trong lúc chờ phản hồi.
-async function holdPayment(page, id) {
-  let resume, started, finish, failure;
+// Máy chủ đã xử lý xong, chỉ giữ lại phản hồi gửi về cửa sổ đang thử.
+async function holdResponse(page, pattern, method) {
+  let resume, started, finish, failure, matched = false;
   const gate = new Promise((resolve) => { resume = resolve; });
   const pending = new Promise((resolve) => { started = resolve; });
   const done = new Promise((resolve) => { finish = resolve; });
-  await page.route("**/api/payments/ride/" + id, async (route) => {
+  const handler = async (route) => {
+    if (matched || route.request().method() !== method) return route.fallback();
+    matched = true;
     try {
       const response = await route.fetch();
       started();
@@ -47,13 +74,14 @@ async function holdPayment(page, id) {
     } finally {
       finish();
     }
-  }, { times: 1 });
+  };
+  await page.route(pattern, handler);
   return {
-    async waitForRead() {
+    async waitForServer() {
       let timer;
       try {
         await Promise.race([pending, new Promise((_, reject) => {
-          timer = setTimeout(() => reject(new Error("Không thấy lần đọc Payment cho " + id)), 20000);
+          timer = setTimeout(() => reject(new Error("Chưa thấy phản hồi " + method + " " + pattern)), 20000);
         })]);
       } finally {
         clearTimeout(timer);
@@ -62,12 +90,14 @@ async function holdPayment(page, id) {
     async release({ afterNavigation = false } = {}) {
       resume();
       await done;
+      await page.unroute(pattern, handler);
       // Khi đổi chuyến hoặc tài khoản, ứng dụng có thể đã hủy lần đọc đang bị giữ.
       const alreadyCancelled = failure && /Route is already handled|ERR_ABORTED/i.test(failure.message);
       if (failure && !(afterNavigation && alreadyCancelled)) throw failure;
     },
   };
 }
+const holdPayment = (page, id) => holdResponse(page, "**/api/payments/ride/" + id, "GET");
 
 async function fixtureRequest(page, endpoint, method = "GET", body) {
   const token = await page.evaluate(() => JSON.parse(sessionStorage.getItem("ridecloud-session")).token);
@@ -116,20 +146,17 @@ async function eventually(fn, message, timeout = 18000) {
     const customer = await customerContext.newPage();
     const driver = await driverContext.newPage();
     for (const page of [customer, driver])
-      page.on("pageerror", (e) => errors.push(e.message));
+      page.on("pageerror", (e) => errors.push(e.stack || e.message));
     await customer.goto(base);
     await visible(
-      customer.getByRole("button", { name: "Khách demo", exact: true }),
+      customer.getByRole("button", { name: "Đăng ký khách hàng", exact: true }),
     );
     await customer.screenshot({
       path: path.join(output, "01-login.png"),
       fullPage: true,
     });
-    pass("Hiển thị trang đăng nhập và tài khoản demo");
-
-    await customer
-      .getByRole("button", { name: "Khách demo", exact: true })
-      .click();
+    pass("Trang đăng nhập có lối đăng ký riêng cho khách và tài xế");
+    await registerAndSignIn(customer, riderName, "RIDER");
     await visible(
       customer.getByRole("heading", { name: "Hôm nay, bạn muốn đi đâu?" }),
     );
@@ -138,7 +165,7 @@ async function eventually(fn, message, timeout = 18000) {
       .last();
     await eventually(() => book.isEnabled(), "Không tải được báo giá");
     await visible(customer.locator(".map-pin").first());
-    pass("Khách đăng nhập, nhận báo giá và thấy điểm đón/đến trên bản đồ");
+    pass("Khách tự đăng ký, đăng nhập riêng rồi mới xem báo giá và đặt xe");
     const tile = customer.locator(".leaflet-tile-loaded").first();
     const offlineMap = customer.getByText(/Chưa tải được nền bản đồ/);
     await visible(tile.or(offlineMap).first());
@@ -167,8 +194,27 @@ async function eventually(fn, message, timeout = 18000) {
       "Không chọn được tọa độ trên bản đồ",
     );
     pass("Chọn điểm đến bằng cách bấm bản đồ");
-    await customer.getByLabel("Điểm đến", { exact: true }).selectOption("1");
+    await driver.goto(base);
+    await registerAndSignIn(driver, driverName, "DRIVER");
+    await driver.getByLabel("Tên xe", { exact: true }).fill("Xe kiểm thử");
+    await driver.getByLabel("Biển số", { exact: true }).fill("DEMO-" + suffix);
+    await driver.getByRole("button", { name: "Lưu hồ sơ xe" }).click();
+    await driver.getByLabel("Vị trí đón khách mô phỏng").selectOption("6");
+    await eventually(async () => (await fixtureRequest(driver, "drivers/me")).lat === 10.8488, "Chưa lưu vị trí mô phỏng");
+    await driver.getByRole("button", { name: "Bật sẵn sàng nhận chuyến" }).click();
+    await visible(driver.getByRole("button", { name: "Tạm ngừng nhận chuyến" }));
+    pass("Tài xế tự đăng ký, đăng nhập, lưu hồ sơ xe, chọn vị trí mẫu và bật sẵn sàng");
+    await customer.getByLabel("Điểm đón", { exact: true }).selectOption("6");
+    const quoteReply = customer.waitForResponse(r => r.url().endsWith("/api/rides/quote")
+      && r.request().postDataJSON()?.dropoffLabel === "Landmark 81");
+    await customer.getByLabel("Điểm đến", { exact: true }).selectOption("5");
+    const quote = await (await quoteReply).json();
     await eventually(() => book.isEnabled(), "Không lấy lại được báo giá");
+    assert.equal(quote.totalVnd, Math.round(quote.distanceKm * 8000));
+    assert.equal(quote.distanceMethod, "DEMO_ROUTE");
+    await customer.getByText("Xem cách tính giá").click();
+    await visible(customer.locator(".fare-details").getByText(/8.000.*\/km/));
+    pass("Khách xem số km, đơn giá và tổng tiền đúng công thức trước khi đặt");
     await customer.screenshot({
       path: path.join(output, "02-booking.png"),
       fullPage: true,
@@ -176,12 +222,13 @@ async function eventually(fn, message, timeout = 18000) {
     const bookingReply = customer.waitForResponse((reply) =>
       reply.url().endsWith("/api/rides") && reply.request().method() === "POST");
     await book.click();
-    const rideId = (await (await bookingReply).json()).id;
+    const booked = await (await bookingReply).json();
+    const rideId = booked.id;
+    assert.equal(booked.fareVnd, quote.totalVnd);
+    assert.equal(booked.driverId, (await fixtureRequest(driver, "drivers/me")).id);
     await visible(customer.getByText("Đã tìm thấy tài xế", { exact: true }));
     pass("Đặt chuyến thành công và hiển thị tài xế được phân");
 
-    await driver.goto(base);
-    await driver.getByRole("button", { name: "Tài xế 1", exact: true }).click();
     await visible(
       driver.getByRole("heading", { name: "Sẵn sàng cho chuyến tiếp theo?" }),
     );
@@ -204,14 +251,10 @@ async function eventually(fn, message, timeout = 18000) {
     );
     pass("Bắt đầu chuyến và ẩn thao tác hủy khi đang di chuyển");
 
-    await driverContext.grantPermissions(["geolocation"], { origin: base });
-    await driverContext.setGeolocation({ latitude: 10.77241, longitude: 106.69812 });
-    await driver.getByRole("button", { name: "Cập nhật GPS của tôi" }).click();
-    await visible(driver.locator(".location-info").getByText(/Vị trí từ trình duyệt/));
     const tracking = await fixtureRequest(customer, "rides/" + rideId + "/tracking");
-    assert.equal(tracking.driver.locationSource, "GPS");
-    assert.equal(tracking.driver.lat, 10.77241);
-    pass("Geolocation của trình duyệt thử nghiệm truyền tọa độ đến Driver và khách đọc đúng");
+    assert.equal(tracking.driver.locationSource, "DEMO");
+    assert.equal(tracking.driver.lat, 10.8488);
+    pass("Khách đọc đúng vị trí tài xế đã chọn, trình duyệt giữ quyền vị trí mặc định");
     const before = await driver.locator(".location-info").innerText();
     await driver
       .getByRole("button", { name: "Chạy lộ trình giả lập", exact: true })
@@ -239,14 +282,20 @@ async function eventually(fn, message, timeout = 18000) {
       if (req.url().includes("/api/") && req.headers().authorization) authenticatedCalls++;
     };
     await driver.getByRole("button", { name: "Đăng xuất", exact: true }).click();
-    await visible(driver.getByRole("button", { name: "Tài xế 1", exact: true }));
+    await visible(driver.getByRole("button", { name: "Đăng nhập", exact: true }));
     driver.on("request", countAuthenticated);
     await driver.waitForTimeout(3600);
     driver.off("request", countAuthenticated);
     assert.equal(authenticatedCalls, 0);
-    await driver.getByRole("button", { name: "Tài xế 1", exact: true }).click();
+    await signIn(driver, driverName);
     await visible(driver.getByRole("button", { name: "Hoàn thành chuyến" }));
     pass("Đăng xuất dừng gửi vị trí và polling của phiên tài xế, đăng nhập lại tiếp tục chuyến");
+    await driver.getByRole("button", { name: "Chạy lộ trình giả lập" }).click();
+    await eventually(async () => {
+      const state = await fixtureRequest(customer, "rides/" + rideId + "/tracking");
+      return state.driver.lat === booked.dropoffLat && state.driver.lng === booked.dropoffLng;
+    }, "Tài xế chưa di chuyển hết lộ trình", 30000);
+    pass("Mô phỏng tiếp tục sau đăng nhập lại và khách theo dõi được xe đến đúng điểm đến");
 
     const pay = payButton(customer);
     // Chỉ ngắt đường đọc Payment của cửa sổ khách. Bốn service H2 vẫn chạy.
@@ -258,7 +307,7 @@ async function eventually(fn, message, timeout = 18000) {
       .click();
     await visible(paymentSummary(customer).getByText(/đang tải.*thanh toán/i));
     await assertPaymentBlocked(customer);
-    await firstRead.waitForRead();
+    await firstRead.waitForServer();
     await firstRead.release();
     await eventually(
       () => pay.isEnabled().catch(() => false),
@@ -298,7 +347,12 @@ async function eventually(fn, message, timeout = 18000) {
       fullPage: true,
     });
     pass("Thử lại thanh toán thành công và hiển thị biên nhận");
-    const receipt = await paymentSummary(customer).locator("b").innerText();
+    const receipt = await paymentSummary(customer).locator(".receipt-code").innerText();
+    const history = customer.getByRole("region", { name: "Lịch sử thanh toán" });
+    await visible(history.getByText("Lần 1 · Thất bại", { exact: true }));
+    await visible(history.getByText("Lần 2 · Thành công", { exact: true }));
+    assert.equal(await history.locator("time[datetime]").count(), 2);
+    pass("Chi tiết giao dịch giữ cả hai lần thử cùng thời điểm và một biên nhận");
     await customer.route(paymentUrl, (route) => route.abort("connectionrefused"));
     await customer.getByRole("button", { name: "Làm mới dữ liệu" }).click();
     await visible(paymentSummary(customer).getByText("Chưa lấy được trạng thái thanh toán"));
@@ -344,6 +398,8 @@ async function eventually(fn, message, timeout = 18000) {
       "Không tạo được chuyến tiếp theo",
     );
     await customer.setViewportSize({ width: 390, height: 844 });
+    await driver.getByLabel("Vị trí đón khách mô phỏng").selectOption("6");
+    await eventually(async () => (await fixtureRequest(driver, "drivers/me")).lat === 10.8488, "Chưa về điểm đón");
     if (
       await customer
         .getByRole("button", { name: "Đóng thông báo", exact: true })
@@ -363,16 +419,24 @@ async function eventually(fn, message, timeout = 18000) {
       ),
     );
     pass("Bố cục điện thoại 390 px không tràn ngang");
+    const lateBooking = await holdResponse(customer, "**/api/rides", "POST");
     await customer
       .getByRole("button", { name: "Đặt chuyến", exact: true })
       .last()
       .click();
+    await lateBooking.waitForServer();
     await visible(
       customer.getByRole("button", { name: "Hủy chuyến", exact: true }),
     );
-    await customer
-      .getByRole("button", { name: "Hủy chuyến", exact: true })
-      .click();
+    await selectHistoryRide(customer, rideId);
+    await visible(paymentSummary(customer).getByText(receipt, { exact: true }));
+    await lateBooking.release();
+    await visible(customer.getByText("Đã gửi yêu cầu. Tài xế sẽ xác nhận nhận chuyến.", { exact: true }));
+    await visible(paymentSummary(customer).getByText(receipt, { exact: true }));
+    pass("Phản hồi đặt chuyến đến muộn vẫn giữ biên nhận cũ mà khách đang xem");
+    await customer.getByRole("navigation").getByRole("button", { name: "Đặt chuyến" }).click();
+    await customer.getByRole("button", { name: "Hủy chuyến", exact: true }).click();
+    pass("Xem lại biên nhận chuyến cũ trong lúc có chuyến mới rồi quay về đúng chuyến hiện tại");
     await visible(
       customer.getByRole("heading", { name: "Đặt một chuyến xe", exact: true }),
     );
@@ -391,13 +455,13 @@ async function eventually(fn, message, timeout = 18000) {
     await visible(paymentSummary(customer).getByText(/DEMO-[A-F0-9]{8}/));
     const delayedOld = await holdPayment(customer, rideId);
     await customer.getByRole("button", { name: /làm mới/i }).first().click();
-    await delayedOld.waitForRead();
+    await delayedOld.waitForServer();
     const delayedNew = await holdPayment(customer, second.id);
     await selectHistoryRide(customer, second.id);
     await visible(paymentSummary(customer).getByText(/đang tải.*thanh toán/i));
     await assertPaymentBlocked(customer);
     assert.equal(await paymentSummary(customer).getByText(/DEMO-[A-F0-9]{8}/).count(), 0);
-    await delayedNew.waitForRead();
+    await delayedNew.waitForServer();
     await delayedNew.release();
     await visible(paymentSummary(customer).getByText(/chờ thanh toán/i));
     await delayedOld.release({ afterNavigation: true });
@@ -408,11 +472,9 @@ async function eventually(fn, message, timeout = 18000) {
 
     const previousAccount = await holdPayment(customer, rideId);
     await selectHistoryRide(customer, rideId);
-    await previousAccount.waitForRead();
+    await previousAccount.waitForServer();
     await customer.getByRole("button", { name: "Đăng xuất", exact: true }).click();
-    await customer.getByLabel("Tên đăng nhập", { exact: true }).fill("taixe3");
-    await customer.getByLabel("Mật khẩu", { exact: true }).fill("Demo@12345");
-    await customer.getByRole("button", { name: "Đăng nhập", exact: true }).click();
+    await registerAndSignIn(customer, "phu_ui_" + suffix, "DRIVER");
     await visible(customer.getByRole("heading", { name: "Sẵn sàng cho chuyến tiếp theo?" }));
     await historyButton(customer).click();
     await visible(customer.getByText("Chưa có chuyến đi", { exact: true }));
@@ -422,8 +484,9 @@ async function eventually(fn, message, timeout = 18000) {
     pass("Chuyển tài khoản trong lúc Payment đang trả lời; lịch sử tài khoản mới trống và riêng biệt");
     assert.deepEqual(errors, []);
     pass("Không có lỗi JavaScript pageerror trong luồng kiểm thử");
+    await fixtureRequest(driver, "drivers/me/availability", "PUT", { online: false });
     fs.writeFileSync(
-      path.join(root, "docs/ui-test-results.json"),
+      path.join(artifacts, "ui-test-results.json"),
       JSON.stringify(
         {
           passed: checks.length,
@@ -431,7 +494,8 @@ async function eventually(fn, message, timeout = 18000) {
           checks,
           viewport: ["1440×1000", "390×844"],
           browser: await browser.version(),
-          note: "Real local backend; demo accounts; simulated location and payment; screenshots use test data.",
+          sample: { rider: riderName, rideId, km: quote.distanceKm, fareVnd: quote.totalVnd, receipt },
+          note: "Two independent browser contexts, newly registered test accounts, simulated location and payment.",
         },
         null,
         2,

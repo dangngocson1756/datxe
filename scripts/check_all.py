@@ -80,7 +80,7 @@ def main():
             check("API nội bộ từ chối khi thiếu khóa dịch vụ")
 
             def register(prefix, role="RIDER"):
-                return request(
+                account = request(
                     "user",
                     "/api/users/register",
                     method="POST",
@@ -92,8 +92,15 @@ def main():
                     },
                 )
 
+                assert account["role"] == role and "token" not in account and "password" not in account
+                session = request("user", "/api/users/login", method="POST",
+                                  body={"username": account["username"], "password": "Test@12345"})
+                assert session["user"] == account and session["token"]
+                return session
+
             a, b = register("rider_a_"), register("rider_b_")
             d = register("driver_", "DRIVER")
+            check("Đăng ký hai vai trò chỉ tạo tài khoản, phải đăng nhập mới nhận JWT")
             request(
                 "user",
                 "/api/users/register",
@@ -188,8 +195,9 @@ def main():
             }
             q = request("ride", "/api/rides/quote", a["token"], "POST", body)
             check(
-                "Cước tính ở server và làm tròn 1.000 đ",
-                q["totalVnd"] > 12000 and q["totalVnd"] % 1000 == 0,
+                "Quãng đường hai đoạn được làm tròn 0,01 km và nhân đúng 8.000 đ/km",
+                q["distanceMethod"] == "DEMO_ROUTE" and q["distanceKm"] == 2.2
+                and q["totalVnd"] == 17600 and q["ratePerKm"] == 8000,
             )
             request(
                 "ride",
@@ -244,6 +252,9 @@ def main():
             ride = results[winner][1]
             rid = ride["id"]
             key = keys[winner]
+            check("Quãng đường, điểm rẽ, đơn giá và tổng cước chốt đúng báo giá",
+                  all(ride[k] == q[k] for k in ["distanceKm", "viaLat", "viaLng", "ratePerKm"])
+                  and ride["fareVnd"] == q["totalVnd"])
             check(
                 "Chuyến được phân đúng tài xế",
                 ride["driverId"] == d["user"]["id"] and ride["status"] == "ASSIGNED",
@@ -367,6 +378,11 @@ def main():
             )
             repeated = request("ride", f"/api/rides/{rid}/complete", d["token"], "POST", {})
             check("Gửi lại hoàn thành giữ nguyên thời điểm kết thúc", done["completedAt"] == repeated["completedAt"])
+            request("ride", f"/api/rides/{rid}/tracking", customer["token"], expected=409)
+            check("Lịch sử chuyến đã kết thúc không tiết lộ vị trí hiện tại của tài xế")
+            request("payment", "/api/payments", d["token"], "POST",
+                    {"rideId": rid, "outcome": "SUCCESS"}, uuid.uuid4().hex, expected=403)
+            check("Tài xế không thể thanh toán thay khách")
             badkey = uuid.uuid4().hex
             failed = request(
                 "payment",
@@ -392,6 +408,15 @@ def main():
                 "Retry cùng yêu cầu thất bại không tăng số lần thu",
                 repeat["attempts"] == 1,
             )
+            request("payment", "/api/payments", customer["token"], "POST",
+                    {"rideId": rid, "outcome": "FAILED"}, uuid.uuid4().hex)
+            old_retry = request("payment", "/api/payments", customer["token"], "POST",
+                                {"rideId": rid, "outcome": "FAILED"}, badkey)
+            check("Gửi lại khóa thất bại cũ sau một lần thử khác không thêm dòng",
+                  old_retry["attempts"] == len(old_retry["history"]) == 2)
+            request("payment", "/api/payments", customer["token"], "POST",
+                    {"rideId": rid, "outcome": "SUCCESS"}, badkey, expected=409)
+            check("Không đổi kết quả của lần thử cũ bằng cách tái sử dụng khóa")
             paid = request(
                 "payment",
                 "/api/payments",
@@ -404,8 +429,13 @@ def main():
                 "Thanh toán dùng giá server, bỏ qua giá giả từ client",
                 paid["status"] == "SUCCESS"
                 and paid["amountVnd"] == q["totalVnd"]
-                and paid["attempts"] == 2,
+                and paid["attempts"] == 3,
             )
+            check("Nhật ký cùng chuyến giữ thứ tự, kết quả, thời điểm và biên nhận",
+                  [h["outcome"] for h in paid["history"]] == ["FAILED", "FAILED", "SUCCESS"]
+                  and [h["number"] for h in paid["history"]] == [1, 2, 3]
+                  and all(h["recordedAt"] for h in paid["history"])
+                  and paid["rideId"] == rid and paid["receiptCode"].startswith("DEMO-"))
             with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
                 duplicates = list(
                     pool.map(
@@ -422,7 +452,8 @@ def main():
                 )
             check(
                 "Bốn lần bấm lại thanh toán không tạo giao dịch thành công mới",
-                all(x["id"] == paid["id"] and x["attempts"] == 2 for x in duplicates),
+                all(x["id"] == paid["id"] and x["attempts"] == 3
+                    and x["history"] == paid["history"] for x in duplicates),
             )
             request(
                 "payment", "/api/payments/ride/" + rid, other["token"], expected=403
@@ -481,7 +512,8 @@ def main():
             )
             check(
                 "Khởi động lại cả hệ thống vẫn giữ chuyến và thanh toán",
-                persisted["id"] == paid["id"] and persisted["status"] == "SUCCESS",
+                persisted["id"] == paid["id"] and persisted["status"] == "SUCCESS"
+                and persisted["history"] == paid["history"] and persisted["receiptCode"] == paid["receiptCode"],
             )
             args.output.parent.mkdir(parents=True, exist_ok=True)
             args.output.write_text(

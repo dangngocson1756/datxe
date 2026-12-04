@@ -54,6 +54,8 @@ public class RideService {
 
   public Tracking tracking(String id) {
     var r = get(id);
+    if (!Set.of("REQUESTED", "ASSIGNED", "ACCEPTED", "IN_PROGRESS").contains(r.status))
+      throw ApiException.conflict("Theo dõi vị trí đã kết thúc cùng chuyến đi.");
     return new Tracking(
         id,
         r.driverId == null
@@ -81,6 +83,9 @@ public class RideService {
     r.dropoffLat = b.dropoffLat();
     r.dropoffLng = b.dropoffLng();
     r.distanceKm = quote.distanceKm();
+    r.viaLat = quote.viaLat();
+    r.viaLng = quote.viaLng();
+    r.ratePerKm = quote.ratePerKm();
     r.durationMinutes = quote.durationMinutes();
     r.fareVnd = quote.totalVnd();
     r.createdAt = Instant.now();

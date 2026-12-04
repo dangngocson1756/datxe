@@ -1,22 +1,31 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import type { Map as LeafletMap, LayerGroup } from "leaflet";
+import type { Map as LeafletMap, LayerGroup, LatLngTuple } from "leaflet";
 import type { Place, Driver } from "@/lib/api";
 export default function TripMap({
   pickup,
   dropoff,
+  viaLat,
+  viaLng,
+  drawRoute,
+  showStops,
   drivers,
   onPick,
 }: {
   pickup: Place;
   dropoff: Place;
+  viaLat?: number | null;
+  viaLng?: number | null;
+  drawRoute: boolean;
+  showStops: boolean;
   drivers: Driver[];
   onPick?: (lat: number, lng: number) => void;
 }) {
   const [mapReady, setMapReady] = useState(false);
   const [tilesUnavailable, setTilesUnavailable] = useState(false);
-  const route = useRef({ pickup, dropoff });
-  route.current = { pickup, dropoff };
+  const bounds = useRef<LatLngTuple[]>([]);
+  bounds.current = showStops ? [[pickup.lat, pickup.lng], [dropoff.lat, dropoff.lng]]
+    : drivers.map(d => [d.lat, d.lng]);
   const div = useRef<HTMLDivElement>(null),
     map = useRef<LeafletMap | null>(null),
     layer = useRef<LayerGroup | null>(null),
@@ -27,7 +36,7 @@ export default function TripMap({
     let alive = true;
     import("leaflet").then((L) => {
       if (!alive || !div.current) return;
-      map.current = L.map(div.current, { zoomControl: false }).setView(
+      map.current = L.map(div.current, { zoomControl: false, zoomAnimation: false }).setView(
         [10.778, 106.701],
         14,
       );
@@ -45,25 +54,18 @@ export default function TripMap({
         pick.current?.(e.latlng.lat, e.latlng.lng),
       );
       map.current.on("resize", () => {
-        const { pickup: a, dropoff: b } = route.current;
-        map.current?.fitBounds(
-          [
-            [a.lat, a.lng],
-            [b.lat, b.lng],
-          ],
-          {
-            padding: [45, 45],
-            maxZoom: 15,
-          },
-        );
+        if (bounds.current.length) map.current?.fitBounds(bounds.current,
+          { animate: false, padding: [45, 45], maxZoom: 15 });
       });
       map.current.invalidateSize();
       setMapReady(true);
     });
     return () => {
       alive = false;
+      map.current?.stop();
       map.current?.remove();
       map.current = null;
+      layer.current = null;
     };
   }, []);
   useEffect(() => {
@@ -86,15 +88,17 @@ export default function TripMap({
           .bindTooltip(tooltip)
           .addTo(layer.current!);
       };
-      marker(pickup, "A", "#0d9488");
-      marker(dropoff, "B", "#172a3a");
-      L.polyline(
-        [
-          [pickup.lat, pickup.lng],
-          [dropoff.lat, dropoff.lng],
-        ],
-        { color: "#0d9488", weight: 4, dashArray: "8 8", opacity: 0.8 },
-      ).addTo(layer.current);
+      if (showStops) {
+        marker(pickup, "A", "#0d9488");
+        marker(dropoff, "B", "#172a3a");
+      }
+      if (drawRoute) {
+        const line: [number, number][] = [[pickup.lat, pickup.lng]];
+        if (viaLat != null && viaLng != null) line.push([viaLat, viaLng]);
+        line.push([dropoff.lat, dropoff.lng]);
+        L.polyline(line, { color: "#0d9488", weight: 4, dashArray: "8 8", opacity: 0.8 })
+          .addTo(layer.current);
+      }
       for (const d of drivers) {
         const el = document.createElement("span");
         el.textContent = d.name + " · " + d.plate;
@@ -109,15 +113,9 @@ export default function TripMap({
           .bindTooltip(el)
           .addTo(layer.current);
       }
-      const key = `${pickup.lat},${pickup.lng},${dropoff.lat},${dropoff.lng}`;
-      if (lastBounds.current !== key) {
-        map.current.fitBounds(
-          [
-            [pickup.lat, pickup.lng],
-            [dropoff.lat, dropoff.lng],
-          ],
-          { padding: [65, 65], maxZoom: 15 },
-        );
+      const key = bounds.current.join("|");
+      if (bounds.current.length && lastBounds.current !== key) {
+        map.current.fitBounds(bounds.current, { animate: false, padding: [65, 65], maxZoom: 15 });
         lastBounds.current = key;
       }
     };
@@ -125,7 +123,7 @@ export default function TripMap({
     return () => {
       stopped = true;
     };
-  }, [pickup, dropoff, drivers, mapReady]);
+  }, [pickup, dropoff, viaLat, viaLng, drawRoute, showStops, drivers, mapReady]);
   return (
     <div className="trip-map-wrap">
       <div

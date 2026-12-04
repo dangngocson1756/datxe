@@ -64,7 +64,9 @@ public class DriverService {
         .filter(this::fresh)
         .map(d -> view(d, Math.round(Geo.km(lat, lng, d.lat, d.lng) * 1000.0) / 1000.0, false))
         .filter(d -> d.distanceKm() <= 10)
-        .sorted(Comparator.comparing(View::distanceKm))
+        .sorted(Comparator.comparing(View::distanceKm)
+            .thenComparing(View::locationUpdatedAt, Comparator.nullsLast(Comparator.reverseOrder()))
+            .thenComparing(View::id))
         .limit(20)
         .toList();
   }
@@ -128,7 +130,7 @@ public class DriverService {
         drivers.locked(Actor.id()).orElseThrow(() -> ApiException.missing("Chưa có hồ sơ tài xế."));
     if (d.currentRideId != null) throw ApiException.conflict("Bạn đang được phân công một chuyến.");
     if (online && !fresh(d))
-      throw ApiException.conflict("Cập nhật lại vị trí GPS trước khi bật sẵn sàng.");
+      throw ApiException.conflict("Chọn lại vị trí đón khách trước khi bật sẵn sàng.");
     d.status = online ? "AVAILABLE" : "OFFLINE";
     return view(drivers.save(d), null, true);
   }

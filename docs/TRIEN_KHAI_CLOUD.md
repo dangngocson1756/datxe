@@ -93,7 +93,7 @@ sudo docker compose -f compose.yaml -f compose.cloud.yml up -d --build
 sudo docker compose -f compose.yaml -f compose.cloud.yml logs --tail=100 caddy
 ```
 
-Caddy lấy chứng chỉ và reverse proxy tới frontend theo `docker/Caddyfile`. Việc cấp chứng chỉ cần DNS và kết nối đúng; kiểm tra log nếu chưa thành công. Mở `https://DOMAIN_THAT` rồi chạy lại luồng demo. GPS trên địa chỉ cloud cần secure context và quyền trình duyệt; HTTP trên IP thường không đủ. Xem [Geolocation API](https://developer.mozilla.org/en-US/docs/Web/API/Geolocation_API) và [Automatic HTTPS của Caddy](https://caddyserver.com/docs/automatic-https).
+Caddy lấy chứng chỉ và chuyển tiếp yêu cầu tới frontend theo `docker/Caddyfile`. Việc cấp chứng chỉ cần DNS và kết nối đúng. Mở `https://DOMAIN_THAT` rồi chạy lại luồng demo. Vị trí mẫu của tài xế hoạt động không cần quyền định vị thiết bị. [Automatic HTTPS của Caddy](https://caddyserver.com/docs/automatic-https)
 
 Bản này có tài khoản demo công khai và tự đăng ký tài xế; chưa phù hợp để cung cấp dịch vụ thật cho người lạ. Chỉ công khai bản demo khi nhóm chủ động chọn phạm vi truy cập. Có thể giữ SSH tunnel nếu chỉ cần trình diễn trong lớp.
 

@@ -29,7 +29,7 @@ public class UserService {
     return new UserView(a.id, a.username, a.name, a.role);
   }
 
-  public Session register(String username, String name, String password, String role) {
+  public UserView register(String username, String name, String password, String role) {
     if (!Set.of("RIDER", "DRIVER").contains(role))
       throw ApiException.bad("Vai trò phải là RIDER hoặc DRIVER.");
     var a = new Account();
@@ -44,7 +44,7 @@ public class UserService {
     } catch (DataIntegrityViolationException e) {
       throw ApiException.conflict("Tên đăng nhập đã được sử dụng.");
     }
-    return session(a);
+    return view(a);
   }
 
   public Session login(String username, String password) {

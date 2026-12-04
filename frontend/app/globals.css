@@ -1194,6 +1194,33 @@ small {
   font-size: 9px;
   color: #99a8aa;
 }
+.receipt-code {
+  overflow-wrap: anywhere;
+}
+.auth-notice, .payment-history {
+  padding: 12px;
+  background: #edf7f3;
+  color: #19483e;
+  border-radius: 10px;
+}
+.payment-history {
+  margin: 12px 0;
+  font-size: 0.88rem;
+}
+.payment-history p, .payment-history ol {
+  margin: 6px 0;
+}
+.payment-history ol {
+  list-style: none;
+  padding: 0;
+}
+.payment-history li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 4px 0;
+}
 .payment-summary > p {
   font-size: 11px;
   color: #839990;

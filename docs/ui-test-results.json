@@ -1,27 +1,33 @@
 {
-  "passed": 24,
+  "passed": 30,
   "failed": 0,
   "checks": [
-    "Hiển thị trang đăng nhập và tài khoản demo",
-    "Khách đăng nhập, nhận báo giá và thấy điểm đón/đến trên bản đồ",
+    "Trang đăng nhập có lối đăng ký riêng cho khách và tài xế",
+    "Khách tự đăng ký, đăng nhập riêng rồi mới xem báo giá và đặt xe",
     "Tải được ảnh nền OpenStreetMap qua mạng",
     "Giao diện chặn điểm đến trùng điểm đón",
     "Chọn điểm đến bằng cách bấm bản đồ",
+    "Tài xế tự đăng ký, đăng nhập, lưu hồ sơ xe, chọn vị trí mẫu và bật sẵn sàng",
+    "Khách xem số km, đơn giá và tổng tiền đúng công thức trước khi đặt",
     "Đặt chuyến thành công và hiển thị tài xế được phân",
     "Tài xế nhận chuyến; trình duyệt khách tự cập nhật trạng thái",
     "Bắt đầu chuyến và ẩn thao tác hủy khi đang di chuyển",
-    "Geolocation của trình duyệt thử nghiệm truyền tọa độ đến Driver và khách đọc đúng",
+    "Khách đọc đúng vị trí tài xế đã chọn, trình duyệt giữ quyền vị trí mặc định",
     "Lộ trình giả lập cập nhật tọa độ qua Driver Service",
     "Đăng xuất dừng gửi vị trí và polling của phiên tài xế, đăng nhập lại tiếp tục chuyến",
+    "Mô phỏng tiếp tục sau đăng nhập lại và khách theo dõi được xe đến đúng điểm đến",
     "Hoàn thành chuyến và mở thanh toán cho khách",
     "Đang tải khóa nút thanh toán; chỉ UNPAID từ Payment mới hiển thị chờ thanh toán",
     "Ngắt kết nối đọc Payment, chặn gửi tiền, bấm thử lại khôi phục đúng trạng thái UNPAID",
     "Hiển thị giao dịch mô phỏng thất bại",
     "Thử lại thanh toán thành công và hiển thị biên nhận",
+    "Chi tiết giao dịch giữ cả hai lần thử cùng thời điểm và một biên nhận",
     "Mất kết nối sau SUCCESS ẩn biên nhận cũ, phục hồi hiện lại đúng biên nhận",
     "Lịch sử hiển thị chuyến đã hoàn thành",
     "Màn hình hệ thống xác nhận cả bốn service hoạt động",
     "Bố cục điện thoại 390 px không tràn ngang",
+    "Phản hồi đặt chuyến đến muộn vẫn giữ biên nhận cũ mà khách đang xem",
+    "Xem lại biên nhận chuyến cũ trong lúc có chuyến mới rồi quay về đúng chuyến hiện tại",
     "Hủy trước khi bắt đầu và trở lại màn hình đặt xe",
     "Đổi từ chuyến đã trả sang chuyến chưa trả; phản hồi cũ đến muộn không ghi đè",
     "Chuyển tài khoản trong lúc Payment đang trả lời; lịch sử tài khoản mới trống và riêng biệt",
@@ -32,5 +38,12 @@
     "390×844"
   ],
   "browser": "158.0.8127.89",
-  "note": "Real local backend; demo accounts; simulated location and payment; screenshots use test data."
+  "sample": {
+    "rider": "khach_ui_14c35b53",
+    "rideId": "db1b5156-c41a-463d-8f3d-5780f793bb97",
+    "km": 12.96,
+    "fareVnd": 103680,
+    "receipt": "DEMO-D3A44E7D48B44BD69A15868A3AE1514F"
+  },
+  "note": "Two independent browser contexts, newly registered test accounts, simulated location and payment."
 }

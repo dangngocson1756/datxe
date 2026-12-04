@@ -28,7 +28,7 @@ public class UserController {
   }
 
   @PostMapping("/register")
-  public UserService.Session register(@Valid @RequestBody Register r) {
+  public UserService.UserView register(@Valid @RequestBody Register r) {
     return users.register(r.username(), r.name(), r.password(), r.role());
   }
 

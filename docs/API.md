@@ -8,7 +8,7 @@ Ngoại trừ đăng ký/đăng nhập và health, các API công khai cần `Au
 
 | Method | Đường dẫn | Quyền và nội dung |
 |---|---|---|
-| POST | `/api/users/register` | Không JWT; `username`, `name`, `password`, `role` RIDER/DRIVER |
+| POST | `/api/users/register` | Nhận `username`, `name`, `password`, `role` RIDER/DRIVER. Chỉ trả hồ sơ công khai. Đăng nhập để lấy JWT |
 | POST | `/api/users/login` | Không JWT; `username`, `password`; trả token/user/expiresAt |
 | GET | `/api/users/me` | Hồ sơ tài khoản đang đăng nhập |
 | GET | `/api/drivers/nearby?lat=10.7725&lng=106.6980` | Đã đăng nhập; tối đa 20 tài xế AVAILABLE trong 10 km |
@@ -20,7 +20,7 @@ Ngoại trừ đăng ký/đăng nhập và health, các API công khai cần `Au
 | POST | `/api/rides` | RIDER; body hai điểm và Idempotency-Key |
 | GET | `/api/rides` | Tối đa 50 chuyến của khách hoặc được gán cho tài xế |
 | GET | `/api/rides/{id}` | Chủ chuyến hoặc tài xế được gán |
-| GET | `/api/rides/{id}/tracking` | Chủ chuyến/tài xế; trả `{rideId,driver}`; driver có thể null |
+| GET | `/api/rides/{id}/tracking` | Chủ chuyến/tài xế trong chuyến đang hoạt động. Trả `{rideId,driver}`. Sau khi kết thúc trả 409 |
 | POST | `/api/rides/{id}/accept` | Tài xế được gán; ASSIGNED → ACCEPTED |
 | POST | `/api/rides/{id}/start` | Tài xế được gán; ACCEPTED → IN_PROGRESS |
 | POST | `/api/rides/{id}/complete` | Tài xế được gán; IN_PROGRESS → COMPLETED |
@@ -64,7 +64,9 @@ Thanh toán thử — thay ID bằng ID chuyến thật vừa hoàn thành:
 {"rideId":"<UUID của chuyến>","outcome":"SUCCESS"}
 ```
 
-Payment trả `id`, `rideId`, `amountVnd`, `status`, `attempts`, `updatedAt`, `receiptCode`, `mode: "SIMULATED"`. Trước giao dịch đầu tiên, `id` và receipt có thể null. Giá lấy từ Ride Service; không có API cho khách tự chọn số tiền phải trả.
+Báo giá trả `viaLat`, `viaLng`, `distanceMethod: "DEMO_ROUTE"`, `distanceKm`, `ratePerKm`, `totalVnd` và `durationMinutes`. Lộ trình mẫu đi qua điểm rẽ do Ride trả. Giá bằng số km đã làm tròn đến hai chữ số nhân đơn giá. Khi đặt, Ride chốt các giá trị này và lưu tổng cước trong `fareVnd`.
+
+Payment trả `id`, `rideId`, `amountVnd`, `status`, `attempts`, `updatedAt`, `receiptCode`, `mode: "SIMULATED"` và `history`. Mỗi phần tử trong `history` có `number`, `outcome` và `recordedAt`, sắp theo thứ tự thử. Trước lần thử đầu tiên, trạng thái là `UNPAID`, lịch sử rỗng. Giá lấy từ chuyến đã hoàn thành. Gửi lại cùng khóa giữ nguyên số lần thử, và một chuyến thành công chỉ có một biên nhận. Lịch sử của bản cũ có thể chỉ có trạng thái tổng hợp.
 
 ## API nội bộ
 

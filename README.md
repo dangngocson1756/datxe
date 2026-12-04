@@ -6,9 +6,10 @@ Frontend Next.js/TypeScript, backend Java 21/Spring Boot. Mỗi backend chạy b
 
 **Phạm vi demo**
 
-- **Định vị.** Nút **Cập nhật GPS của tôi** xin quyền Geolocation và gửi tọa độ trình duyệt cung cấp tới Driver Service. Khách đọc lại vị trí qua Ride Service. Nút **Chạy lộ trình giả lập** tạo các tọa độ mẫu giữa hai điểm. Độ chính xác của vị trí thiết bị phụ thuộc trình duyệt và phần cứng.
-- **Cước.** Ride Service tính tiền trên máy chủ. Quãng đường dùng khoảng cách đường chim bay nhân 1,25 và thời gian là ước tính. Đường A–B trên bản đồ minh họa hai đầu chuyến.
-- **Thanh toán.** Payment Service ghi giao dịch mô phỏng và biên nhận vào database. Chuyến ở trạng thái hoàn thành mới được thanh toán. Bản này chưa kết nối ngân hàng hoặc môi trường thử nghiệm (sandbox) của nhà cung cấp thanh toán.
+- **Tài khoản.** Khách và tài xế có hai lối đăng ký riêng. Sau khi tạo tài khoản, người dùng nhập lại mật khẩu để đăng nhập. Tài xế thêm thông tin xe và bật sẵn sàng trước khi nhận chuyến.
+- **Định vị mô phỏng.** Tài xế chọn điểm đứng, sau đó có thể cho xe di chuyển dọc lộ trình. Driver Service lưu tọa độ và thời điểm cập nhật. Khách xem vị trí trong lúc chuyến còn hoạt động. Web dùng các địa điểm mẫu hoặc điểm chọn trên bản đồ, không cần quyền vị trí thiết bị.
+- **Cước theo quãng đường.** Ride Service cộng chiều dài hai đoạn nối điểm đón, điểm rẽ và điểm đến của lộ trình mô phỏng. Hệ thống làm tròn quãng đường đến 0,01 km rồi nhân **8.000 đ/km**. Ví dụ 2,20 km có cước **17.600 đ**. Giá chốt khi đặt và giữ nguyên trong lịch sử. Số phút hiển thị chỉ là ước tính. Lộ trình này chưa có dữ liệu dẫn đường thực tế.
+- **Thanh toán mô phỏng.** Chỉ khách đã đặt mới có thể trả cước của chuyến đã hoàn thành. Payment lấy số tiền từ Ride, ghi từng lần thử cùng kết quả và thời điểm, cấp một biên nhận khi thành công và chống gửi trùng. Giao dịch được lưu trong database của Payment. Bản local không kết nối ngân hàng hoặc sandbox bên ngoài.
 
 Nếu thầy yêu cầu tính cước theo đường bộ thực, dùng sandbox thanh toán hoặc có URL cloud, nhóm cần xác nhận tiêu chí cụ thể. Cấu hình chạy trên VM Google Cloud/Azure có trong `docs/TRIEN_KHAI_CLOUD.md`.
 
@@ -48,7 +49,13 @@ Sau đó ở terminal khác: `cd frontend`, `npm ci`, `npm run dev`.
 
 ## 2. Tài khoản và demo một chuyến
 
-Tất cả tài khoản mẫu có mật khẩu **`Demo@12345`**. Đây là tài khoản công khai dành riêng cho demo.
+1. Mở [RideCloud](http://localhost:3000) ở cửa sổ thường. Bấm **Đăng ký khách hàng**, tạo tài khoản bằng tên thử rồi đăng nhập.
+2. Mở cùng địa chỉ ở cửa sổ ẩn danh. Chọn **Đăng ký tài xế**, tạo tài khoản khác rồi đăng nhập. Nhập tên xe và biển số mẫu, bấm **Lưu hồ sơ xe**.
+3. Tài xế chọn **Vị trí đón khách mô phỏng → PTIT · Man Thiện** và bật **Sẵn sàng nhận chuyến**. Ở cửa sổ khách, chọn điểm đón **PTIT · Man Thiện**, điểm đến **Landmark 81**, mở **Xem cách tính giá** rồi đặt. Ride ghép tài xế rảnh gần điểm đón nhất.
+4. Tài xế chọn **Nhận chuyến → Bắt đầu chuyến → Chạy lộ trình giả lập**. Khách có thể quan sát xe di chuyển. Khi xe đến nơi, tài xế bấm **Hoàn thành chuyến**.
+5. Khách mở **Thanh toán thử nghiệm**, thử kết quả thất bại, rồi mở lại để xác nhận thành công. Vào **Chuyến của tôi → Chi tiết** để xem cước, từng lần thử và biên nhận. Đăng xuất rồi đăng nhập lại để đối chiếu.
+
+Các tài khoản mẫu có sẵn vẫn đăng nhập qua biểu mẫu bình thường, với mật khẩu công khai dành cho demo **`Demo@12345`**.
 
 | Tên đăng nhập | Vai trò | Xe mẫu |
 |---|---|---|
@@ -57,11 +64,7 @@ Tất cả tài khoản mẫu có mật khẩu **`Demo@12345`**. Đây là tài 
 | `taixe2` | Tài xế Hoàng Nam | Hyundai Accent / DEMO-002 |
 | `taixe3` | Tài xế Thanh Bình | Kia Soluto / DEMO-003 |
 
-1. Cửa sổ A đăng nhập **Khách demo**. Chọn Chợ Bến Thành → Nhà thờ Đức Bà, xem cước rồi đặt chuyến.
-2. Cửa sổ B, nên dùng ẩn danh hoặc trình duyệt khác, đăng nhập tài xế **được phân công trên màn hình A**. Dữ liệu mới thường phân `taixe1` vì gần nhất.
-3. Tài xế chọn **Nhận chuyến → Bắt đầu chuyến → Chạy lộ trình giả lập → Hoàn thành chuyến**.
-4. Khách quan sát vị trí/trạng thái, chọn **Thanh toán thử nghiệm**. Có thể thử thất bại trước rồi xác nhận thành công.
-5. Mở **Chuyến của tôi** và **Hệ thống demo**. Xem hướng dẫn thuyết trình tại [docs/DEMO_VA_CAU_HOI.md](docs/DEMO_VA_CAU_HOI.md).
+Chuyến tạo bằng phiên bản trước giữ cước và biên nhận lúc đặt. Một số chuyến cũ chỉ có tổng số lần thử và lần cập nhật gần nhất.
 
 Ứng dụng lưu phiên ở `sessionStorage`, riêng từng tab/cửa sổ. Tránh dùng hai tab sao chép trực tiếp từ nhau nếu chúng đang chứa cùng phiên đăng nhập; cửa sổ ẩn danh giúp dễ phân biệt.
 
@@ -109,9 +112,9 @@ Trong Docker, backend và MySQL chỉ mở trong mạng container; máy chủ ch
 
 ## 5. Kiểm thử và tài liệu báo cáo
 
-Bản sửa ngày **03/12/2026** đã qua **4 kiểm thử JUnit**, **40 kiểm tra API trên H2** và **24 kiểm tra trình duyệt trên H2**. Hai cửa sổ khách và tài xế đi hết một chuyến, thử thanh toán thất bại rồi thành công và xem lại lịch sử. Các kiểm tra còn bao gồm lỗi kết nối Payment, đổi chuyến khi phản hồi cũ đang về, chuyển tài khoản và màn hình rộng 390 px. Bản production của Next.js và bước kiểm tra TypeScript đều thành công.
+Phiên bản đăng ký hai vai trò và tính cước theo quãng đường đã qua **5/5 kiểm thử JUnit, 47/47 kiểm tra API trên H2 và 30/30 kiểm tra trình duyệt trên H2**. Hai cửa sổ Chrome dùng hai tài khoản vừa đăng ký, đi trọn chuyến PTIT · Man Thiện → Landmark 81. Quãng đường mô phỏng **12,96 km**, cước **103.680 đ**. Lịch sử có cả lần thất bại lẫn lần thành công. Bộ kiểm thử cũng ngắt đường đọc Payment, chuyển tài khoản, hủy chuyến, mở lại biên nhận khi phản hồi đặt xe đến muộn và kiểm tra giao diện rộng 390 px. Bản production Next.js và TypeScript đều build thành công.
 
-Trên **Docker/MySQL**, chuyến Bến Thành → Nhà thờ Đức Bà của khách `khach` có cước **22.000 đ**, biên nhận **`DEMO-82CC73AC`**. Sau lần mô phỏng thất bại, bốn yêu cầu thành công gửi đồng thời đều trả về cùng một giao dịch. Lịch sử và biên nhận còn nguyên sau khi cả sáu container khởi động lại. Khi dừng riêng Payment, web ẩn biên nhận cũ và chặn thanh toán. Khi Payment hoạt động lại, biên nhận xuất hiện trở lại. Mở **Khách demo → Chuyến của tôi** và chọn chuyến để đối chiếu. [Chi tiết kiểm thử](docs/KIEM_THU.md)
+Trên Docker/MySQL, cả 30 kiểm tra giao diện đều qua. Sau khi dừng và khởi động lại cả sáu container, cùng tài khoản vẫn xem được cước, từng lần thanh toán và biên nhận. Hai chuyến theo biểu cước cũ vẫn giữ nguyên 22.000 đ mỗi chuyến. [Nhật ký và lệnh kiểm thử](docs/KIEM_THU.md)
 
 - [Giải thích từ cơ bản đến luồng code](docs/GIAI_THICH_DE_BAO_CAO.md).
 - [Kịch bản demo và câu hỏi thầy có thể hỏi](docs/DEMO_VA_CAU_HOI.md).
@@ -129,9 +132,8 @@ Không có Redis, Kafka, Kubernetes, ứng dụng điện thoại native hoặc 
 | Không thấy `java`, `javac`, `node`, `python` | Cài đúng công cụ, mở terminal mới và kiểm tra PATH |
 | Cổng đang được dùng | Tắt lần chạy cũ bằng Ctrl+C; không mở hai runner local cùng lúc |
 | Service không khởi động | Xem `data/logs/user.log`, `driver.log`, `ride.log`, `payment.log` |
-| GPS bị từ chối | Cấp quyền vị trí; dùng localhost hoặc HTTPS trên cloud |
-| Không có tài xế quanh PTIT | Tài xế mẫu ở trung tâm TP.HCM; đặt gần Bến Thành để demo hoặc cập nhật vị trí tài xế |
-| Khách thấy tài xế khác với cửa sổ đang đăng nhập | Đăng nhập đúng `taixe1/2/3` theo xe được phân, không mặc định luôn tài xế 1 |
+| Không có tài xế quanh PTIT | Kiểm tra hồ sơ xe, chọn PTIT làm vị trí mô phỏng và bật sẵn sàng ở cửa sổ tài xế |
+| Khách thấy tài xế khác với cửa sổ đang đăng nhập | Kiểm tra tên và biển số xe được phân. Muốn demo với tài xế vừa đăng ký, chọn cùng địa điểm cho vị trí xe và điểm đón trước khi đặt |
 | Bản đồ nền xám | Kiểm tra Internet/khả năng truy cập tile.openstreetmap.org; dịch vụ bản đồ ngoài có thể bị chặn |
 | Chưa hiện trạng thái mới | Chờ khoảng 3 giây hoặc bấm làm mới; đây là polling qua HTTP |
 | Thanh toán chưa bấm được | Đăng nhập đúng khách đã đặt chuyến và đợi tài xế hoàn thành. Nếu thấy “Chưa lấy được trạng thái thanh toán”, chọn **Thử lại** sau khi Payment hoạt động trở lại. Web chỉ cho trả khi Payment xác nhận chưa trả hoặc lần trước thất bại. |

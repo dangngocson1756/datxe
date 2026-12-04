@@ -34,6 +34,9 @@ export type Ride = {
   dropoffLat: number;
   dropoffLng: number;
   distanceKm: number;
+  viaLat: number | null;
+  viaLng: number | null;
+  ratePerKm: number | null;
   durationMinutes: number;
   fareVnd: number;
   status: string;
@@ -43,9 +46,9 @@ export type Ride = {
 export type Quote = {
   distanceKm: number;
   durationMinutes: number;
-  baseFare: number;
-  distanceFare: number;
-  timeFare: number;
+  viaLat: number;
+  viaLng: number;
+  ratePerKm: number;
   totalVnd: number;
   distanceMethod: string;
 };
@@ -55,6 +58,8 @@ export type Payment = {
   amountVnd: number;
   status: string;
   attempts: number;
+  updatedAt: string | null;
+  history: { number: number; recordedAt: string; outcome: "FAILED" | "SUCCESS" }[];
   receiptCode: string | null;
   mode: string;
 };
@@ -76,8 +81,8 @@ export const activeStates = [
 ];
 export function selectRide(rides: Ride[], selectedId: string | null, newBooking: boolean) {
   const active = rides.find((ride) => activeStates.includes(ride.status));
-  if (active || newBooking) return active;
-  return rides.find((ride) => ride.id === selectedId) || rides[0];
+  const selected = rides.find((ride) => ride.id === selectedId);
+  return selected || active || (newBooking ? undefined : rides[0]);
 }
 
 export const labels: Record<string, string> = {

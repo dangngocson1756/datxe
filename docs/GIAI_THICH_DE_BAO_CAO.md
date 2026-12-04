@@ -33,7 +33,7 @@ Một lớp `RideService.java` không tự làm cả hệ thống thành microse
 | User | `accounts` | Đăng ký, mã hóa mật khẩu, đăng nhập, cấp JWT | `UserService.java`, `CommonConfiguration.java` |
 | Driver | `drivers`, `reservations` | Vị trí, trạng thái tài xế, chọn/giữ/nhả xe | `DriverService.java` |
 | Ride | `rides` | Tính giá, đặt chuyến, chuyển trạng thái, bù trừ | `RideService.java`, `FareCalculator.java` |
-| Payment | `payments` | Kiểm tra chủ chuyến, lấy số tiền, lưu kết quả thử | `PaymentService.java` |
+| Payment | `payments`, `payment_attempts` | Lưu tiền theo chuyến, biên nhận và từng lần thử | `PaymentService.java` |
 
 `backend/common` là **thư viện được đóng vào các JAR**, không phải microservice thứ năm. Nó dùng chung mã xác thực, DTO và HTTP client; không tạo một database dùng chung.
 
@@ -62,7 +62,7 @@ Local dùng bốn file H2. Docker dùng bốn database logic, mỗi database có
 
 ## 5. Theo dõi một lần bấm Đặt chuyến
 
-1. Trình duyệt đã có JWT từ User Service. Khách chọn A và B; frontend gửi POST `/api/rides/quote`.
+1. Khách đăng ký rồi đăng nhập để nhận JWT từ User Service. Khách chọn A và B, frontend gửi POST `/api/rides/quote`.
 2. Next.js proxy chuyển request đến Ride Service. Spring Security xác minh JWT. Controller kiểm tra trường đầu vào.
 3. `FareCalculator.quote()` kiểm tra tọa độ, tính quãng đường và thời gian ước tính, trả bảng giá.
 4. Khi bấm đặt, frontend tạo `Idempotency-Key`, gửi POST `/api/rides` với tên và tọa độ hai điểm. Frontend **không gửi giá làm nguồn quyết định**.
@@ -111,23 +111,17 @@ File `backend/common/.../Geo.java` tính khoảng cách Haversine giữa hai c�
 
 Trong `FareCalculator.java`:
 
-- Khoảng cách tính cước = Haversine × **1,25**, làm tròn 2 chữ số thập phân. Hệ số 1,25 là giả định của demo, không phải dữ liệu đo thực tế.
-- Thời gian ước tính = làm tròn lên `(km / 25) × 60` phút; giả định tốc độ 25 km/h.
-- Phí = 12.000 đ mở cửa + 8.000 đ/km + 500 đ/phút.
-- Tổng làm tròn đến 1.000 đ gần nhất. Cước chốt tại lúc đặt, không tính lại theo số giây thao tác demo.
+- Ride tạo điểm rẽ cho lộ trình mô phỏng, cộng độ dài Haversine của hai đoạn rồi làm tròn đến 0,01 km. Bản đồ và xe mô phỏng dùng cùng điểm rẽ.
+- Cước = quãng đường đã làm tròn × **8.000 đ/km**. Ride lưu quãng đường, đơn giá và tổng cước ngay lúc đặt.
+- Thời gian ước tính theo vận tốc 25 km/h, chỉ hiển thị để tham khảo.
 
-Ví dụ **giả sử quãng đường tính cước là 2 km**: thời gian = 5 phút; phí trước làm tròn = 12.000 + 16.000 + 2.500 = 30.500 đ; tổng = **31.000 đ**. Đây là ví dụ công thức, không khẳng định một tuyến thực tế dài 2 km.
+Ví dụ, một lộ trình mô phỏng dài 2 km có cước **16.000 đ**.
 
 Tọa độ phải hợp lệ. Khoảng cách Haversine dưới 50 m hoặc trên 200 km bị từ chối để giữ phạm vi demo.
 
 ## 8. Định vị tài xế là thật hay giả?
 
-Có hai nguồn và đều lưu trường `locationSource`:
-
-- **GPS:** người dùng bấm cập nhật GPS, trình duyệt xin quyền rồi trả tọa độ; ứng dụng gửi tọa độ này tới Driver Service. Trình duyệt có thể suy vị trí từ nhiều nguồn, không nhất thiết cảm biến GPS vật lý. Đây là cập nhật **một lần mỗi lần bấm**, chưa theo dõi nền liên tục.
-- **DEMO:** tài xế mẫu khởi tạo quanh Bến Thành. Nút chạy lộ trình giả lập nội suy 20 bước, mỗi khoảng 700 ms gửi một tọa độ đến server. Vị trí giả lập được ghi rõ trong giao diện.
-
-Khách gọi tracking qua Ride Service khoảng 3 giây/lần; Ride đọc vị trí hiện tại từ Driver Service. Cách này gọi là **polling**, không phải WebSocket đẩy tức thời. Driver còn sẵn sàng chỉ được tìm nếu GPS mới trong 10 phút; vị trí DEMO được giữ để tiện trình diễn.
+Ở bản local, tài xế chọn địa điểm có sẵn trong hồ sơ xe. Nút **Chạy lộ trình giả lập** gửi dần các tọa độ với nguồn `DEMO` tới Driver Service. Khách đọc lại tọa độ và thời điểm cập nhật khoảng 3 giây một lần trong lúc chuyến đang hoạt động. Khi kết thúc chuyến, API dừng cho xem vị trí hiện tại. Dữ liệu phiên bản trước có thể mang nguồn `GPS`.
 
 Không có reverse geocoding/tìm kiếm địa chỉ tự do. Có các điểm mẫu và chọn trực tiếp trên bản đồ. OpenStreetMap cung cấp nền bản đồ, Leaflet vẽ các marker. Đường đứt A–B không phải tuyến đường do API chỉ đường trả về.
 
@@ -135,7 +129,7 @@ Không có reverse geocoding/tìm kiếm địa chỉ tự do. Có các điểm 
 
 Khách chỉ được thanh toán chuyến của mình đã `COMPLETED`. Payment Service hỏi Ride Service qua API nội bộ để kiểm tra điều kiện và lấy số tiền đã chốt. Kết quả thử có `SUCCESS` hoặc `FAILED`.
 
-Một `rideId` chỉ có một bản ghi payment. Khi thanh toán, service khóa bản ghi trong transaction. Nếu đã thành công thì trả lại giao dịch cũ, không tạo thêm một lần thành công. `Idempotency-Key` giúp gửi lại đúng một yêu cầu mà không tăng lần thử. Sau một lần thất bại, yêu cầu mới có khóa mới được phép thử lại. Receipt bắt đầu bằng `DEMO-`.
+Một `rideId` có một bản ghi tổng trong `payments`. Trong cùng transaction, Payment khóa bản ghi, cập nhật kết quả và thêm một dòng vào `payment_attempts` với số thứ tự, kết quả, thời điểm và khóa yêu cầu. Khi gửi lại yêu cầu, Payment trả trạng thái hiện tại. Khách có thể thử lại bằng khóa mới sau thất bại. Khi thành công, mọi lần bấm tiếp theo đều nhận cùng biên nhận `DEMO-`.
 
 **Không có kết nối ngân hàng, webhook nhà cung cấp, hoàn tiền thật hoặc xử lý thẻ.** Khi `DEMO_MODE=false`, API tạo thanh toán trả 503 vì chưa cấu hình nhà cung cấp thật. Tắt cờ này không biến ứng dụng thành sản phẩm thanh toán thật.
 

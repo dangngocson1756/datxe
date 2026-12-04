@@ -2,13 +2,13 @@
 
 ## Kịch bản 6–8 phút
 
-**Chuẩn bị:** chạy hệ thống trước giờ báo cáo; mở khách và tài xế ở hai cửa sổ riêng. Với dữ liệu mới, Bến Thành → Nhà thờ Đức Bà thường được phân `taixe1`; nếu dùng dữ liệu cũ, nhìn đúng tài xế trên màn hình khách rồi đăng nhập tài khoản tương ứng. Dữ liệu demo không chứa người dùng thật.
+Mở khách ở cửa sổ thường và tài xế ở cửa sổ ẩn danh. Đăng ký cả hai bằng dữ liệu mẫu rồi đăng nhập. Tài xế thêm tên xe, biển số mẫu, chọn **PTIT · Man Thiện** và bật sẵn sàng. Khách chọn cùng điểm đón và điểm đến **Landmark 81**.
 
 | Thời gian dự kiến | Thao tác | Nội dung giải thích |
 |---|---|---|
 | 0:00–0:45 | Mở sơ đồ kiến trúc | Bốn microservice, dữ liệu riêng, giao tiếp REST, frontend làm proxy |
 | 0:45–1:15 | Đăng nhập khách | User Service xác thực, cấp JWT; frontend gửi token khi gọi API |
-| 1:15–2:00 | Chọn hai điểm, mở cách tính giá | Ride tính Haversine × 1,25, thời gian ước tính, giá ở server |
+| 1:15–2:00 | Chọn hai điểm, mở cách tính giá | Ride cộng chiều dài hai đoạn của lộ trình mẫu rồi nhân 8.000 đ/km |
 | 2:00–2:45 | Bấm đặt xe | Ride gọi Driver giữ tài xế gần nhất còn sẵn sàng |
 | 2:45–3:45 | Cửa sổ tài xế nhận và bắt đầu | Backend kiểm tra đúng tài xế và thứ tự trạng thái |
 | 3:45–4:30 | Chạy lộ trình giả lập | DEMO gửi tọa độ thật qua API; giá trị là mô phỏng, khách polling mỗi 3 giây |
@@ -39,9 +39,9 @@ Dùng Compose: khi một chuyến đang IN_PROGRESS, `docker compose stop driver
 | Hai khách giành một tài xế thì sao? | Driver khóa bản ghi trong transaction rồi kiểm tra lại trạng thái. Một người giữ được, người còn lại tìm xe khác hoặc nhận lỗi. |
 | Bấm đặt nhiều lần thì sao? | Cùng Idempotency-Key trả chuyến cũ; unique activeRider ngăn tạo hai chuyến đang hoạt động cho một khách. |
 | Đặt giá 1 đồng trong request có được không? | Không. Ride tính giá; Payment lấy giá đã lưu từ Ride. Frontend không quyết định giá. |
-| Tiền dựa trên quãng đường nào? | Khoảng cách Haversine nhân 1,25; đây là ước tính, không phải đường bộ chính xác. |
-| Vị trí xe có thật không? | Nút GPS lấy tọa độ do trình duyệt cung cấp; demo mặc định và chạy lộ trình dùng tọa độ mô phỏng, có nhãn. |
-| Có realtime không? | Cập nhật gần thời gian thực bằng polling 3 giây; chưa có WebSocket. GPS thực là thao tác lấy một lần, chưa theo dõi nền. |
+| Tiền dựa trên quãng đường nào? | Số km của lộ trình mô phỏng đang vẽ, làm tròn đến 0,01 km rồi nhân 8.000 đ. |
+| Vị trí xe lấy từ đâu? | Tài xế chọn điểm và chạy mô phỏng. Driver ghi tọa độ và thời điểm, khách đọc lại khi chuyến đang hoạt động. |
+| Vị trí cập nhật thế nào? | Giao diện đọc API khoảng 3 giây một lần trong lúc theo dõi chuyến. |
 | Vì sao Driver tắt mà vẫn hoàn thành chuyến được? | Ride lưu kết thúc và cờ releasePending trước, sau đó thử nhả xe. Không gọi được thì tác vụ định kỳ thử lại. |
 | Dùng distributed transaction chưa? | Không. Có transaction cục bộ và bù trừ đơn giản. Không dùng 2PC hay framework Saga. |
 | Vì sao không Kafka/Kubernetes? | Đề được cung cấp chưa yêu cầu. Phạm vi một tuần ưu tiên bốn service đúng và demo được; có thể bổ sung khi thầy yêu cầu rõ. |
