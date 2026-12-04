@@ -14,13 +14,17 @@ public class UserController {
   }
 
   public record Login(
-      @NotBlank @Size(max = 30) String username, @NotBlank @Size(max = 72) String password) {}
+      @NotBlank @Size(max = 30) String username, @NotBlank @Size(max = 72) String password) {
+    @Override public String toString() { return "Login"; }
+  }
 
   public record Register(
       @Pattern(regexp = "[A-Za-z0-9_]{3,30}") @NotNull String username,
       @NotBlank @Size(max = 100) String name,
       @NotBlank @Size(min = 8, max = 72) String password,
-      @NotNull String role) {}
+      @NotNull String role) {
+    @Override public String toString() { return "Register"; }
+  }
 
   @PostMapping("/login")
   public UserService.Session login(@Valid @RequestBody Login r) {

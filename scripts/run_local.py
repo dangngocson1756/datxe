@@ -85,7 +85,7 @@ class Backend:
             PORT=str(8081 + self.offset + i),
             DB_URL="jdbc:h2:file:"
             + str(self.data / name).replace("\\", "/")
-            + ";MODE=MySQL;DB_CLOSE_ON_EXIT=FALSE",
+            + ";MODE=MySQL;DB_CLOSE_ON_EXIT=FALSE;WRITE_DELAY=0",
             DB_USER="sa",
             DB_PASSWORD="",
         )

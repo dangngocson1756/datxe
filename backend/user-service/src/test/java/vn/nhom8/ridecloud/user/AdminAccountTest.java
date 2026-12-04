@@ -21,6 +21,13 @@ class AdminAccountTest {
     assertThat(accounts.findByUsername("public_admin")).isEmpty();
   }
 
+  @Test void diagnosticTextOmitsPasswordsAndBearerTokens() {
+    String privateValue = secret();
+    assertThat(new UserController.Login("admin", privateValue).toString()).doesNotContain(privateValue);
+    assertThat(new UserController.Register("user", "Mẫu", privateValue, "DRIVER").toString()).doesNotContain(privateValue);
+    assertThat(new UserService.Session(privateValue, null, null).toString()).doesNotContain(privateValue);
+  }
+
   @Test void restartKeepsOriginalAdminAndPassword() {
     String first = secret();
     users.initializeAdmin("ADMIN_DEMO", first, "");

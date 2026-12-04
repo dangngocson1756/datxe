@@ -23,7 +23,9 @@ public class UserService {
 
   public record UserView(String id, String username, String name, String role) {}
 
-  public record Session(String token, UserView user, Instant expiresAt) {}
+  public record Session(String token, UserView user, Instant expiresAt) {
+    @Override public String toString() { return "Session"; }
+  }
 
   public UserView view(Account a) {
     return new UserView(a.id, a.username, a.name, a.role);
