@@ -1,6 +1,10 @@
 # Bổ sung HTTPS khi có tên miền đã trỏ về máy chủ.
 # docker compose -f compose.yaml -f compose.cloud.yml up --build -d
 services:
+  user-service:
+    environment:
+      ADMIN_USERNAME: ${ADMIN_USERNAME:?Set ADMIN_USERNAME in .env}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
